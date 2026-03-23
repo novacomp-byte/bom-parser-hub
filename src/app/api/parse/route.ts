@@ -37,31 +37,33 @@ export async function POST(req: NextRequest) {
             "quantity": "Extract the required quantity as a number. If not available, use null.",
             "target_price": "Extract the target price as a number. If not available, use null.",
             "currency": "Intelligently extract the currency unit (e.g., RMB, USD, ¥, $). If not explicitly stated, YOU MUST default to 'RMB'.",
-            "ai_recommendation": "As a senior component application engineer, recommend 1-2 compatible alternative models for this part number (prioritizing well-known domestic brands like 3PEAK, SGMICRO, CJ, etc.). Format: 'Alternative: [Model] ([Brand]) | Reason: [Brief one-sentence reason]'. If no suitable recommendation, return 'No alternative suggestion.'"
+            "ai_recommendation": "作为资深器件应用工程师，请为该型号推荐1-2个可兼容的平替型号（优先考虑国内知名品牌，如圣邦微 SGMICRO, 思瑞浦 3PEAK, 长晶 CJ 等）。返回内容必须包含：品牌、是否Pin-to-Pin、核心参数对比（如电压、电流、封装）、推荐理由（如：国内现货充裕、成本更低、性能对标等）。若无合适推荐，则返回'暂无平替建议'。"
           }
         ]
       }
 
-      Example: If a part number has no quantity, the item should be {"part_number": "TXC-ABC-001", "brand": "TXC", "quantity": null, "target_price": null, "currency": ""}.
-      If the input text is "微信上张三询价: 物料 ABC-123, 1000个, 目标价$1.5", your output should be:
+      Example: If a part number has no quantity, the item should be {"part_number": "TXC-ABC-001", "brand": "TXC", "quantity": null, "target_price": null, "currency": "RMB", "ai_recommendation": "暂无平替建议"}.
+      If the input text is "我司需要德州仪器 TI 的 TPS5430DDAR，请报价 1000 个。", your output should be:
       {
         "customerInfo": {
-          "customer_name": "张三",
+          "customer_name": "",
           "customer_email": "",
           "country": "",
-          "source": "微信"
+          "source": ""
         },
         "items": [
           {
-            "part_number": "ABC-123",
-            "brand": "",
+            "part_number": "TPS5430DDAR",
+            "brand": "TI",
             "quantity": 1000,
-            "target_price": 1.5,
-            "currency": "USD"
+            "target_price": null,
+            "currency": "RMB",
+            "ai_recommendation": "平替型号：SY8303ABC (Silergy) | Pin-to-Pin：是 | 核心参数：输入电压 5.5-28V (一致)，输出电流 3A (一致)，封装 SO-8 (一致) | 推荐理由：引脚兼容，输入电压范围一致，国内现货非常充足，成本比 TI 原厂降低约 40%，适合工业级电源应用。"
           }
         ]
       }
       Now, parse the following text.
+      IMPORTANT: All 'ai_recommendation' (AI 专家建议) MUST be written in professional Chinese.
     `;
 
     // 【修复点2：将模型指定为阿里云的高性价比模型 qwen-plus】
