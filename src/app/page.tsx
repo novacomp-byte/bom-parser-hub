@@ -5,7 +5,7 @@ import { useState, useEffect } from 'react';
 // 导入 Supabase 客户端，用于与数据库交互
 import { supabase } from '@/lib/supabase';
 // 导入 lucide-react 的图标，用于美化 UI
-import { UploadCloud, X, CheckCircle, ArrowRight, Loader2, KeyRound, AlertTriangle, Database, FileText, FileUp, Sparkles } from 'lucide-react';
+import { UploadCloud, X, CheckCircle, ArrowRight, Loader2, KeyRound, AlertTriangle, Database, FileText, FileUp, Sparkles, Archive, ExternalLink, Save } from 'lucide-react';
 import * as XLSX from 'xlsx';
 
 // 定义物料行的数据结构，增加替代推荐字段
@@ -54,6 +54,10 @@ export default function Home() {
   const [passwordError, setPasswordError] = useState(false);
   // 标记是否正在获取替代推荐
   const [isFetchingRecommendations, setIsFetchingRecommendations] = useState(false);
+  // 追踪正在保存到知识库的行
+  const [savingToKnowledgeBase, setSavingToKnowledgeBase] = useState<Record<number, boolean>>({});
+  // 追踪已保存到知识库的行索引
+  const [savedRows, setSavedRows] = useState<Set<number>>(new Set());
 
 
   // --- 核心业务逻辑 ---
@@ -258,6 +262,62 @@ export default function Home() {
     }
   }, [parsedData]); // 仅当 parsedData 对象本身发生变化时触发
 
+  // 6. 解析AI建议的辅助函数
+  const extractAlternativeInfo = (aiSuggestion: string): { alternative_part: string; alternative_brand: string } | null => {
+    if (!aiSuggestion || aiSuggestion.includes('暂无')) return null;
+
+    const match = aiSuggestion.match(/(?:推荐平替|Alternative):\s*([^\s(]+)\s*\(([^)]+)\)/);
+    if (match && match[1] && match[2]) {
+      return {
+        alternative_part: match[1].trim(),
+        alternative_brand: match[2].trim(),
+      };
+    }
+    return null;
+  };
+
+  // 7. 将 AI 建议保存到知识库
+  const handleSaveToKnowledgeBase = async (item: BomItem, index: number) => {
+    const suggestion = item.ai_recommendation || item.recommendation;
+    if (!suggestion) return;
+
+    const alternativeInfo = extractAlternativeInfo(suggestion);
+    if (!alternativeInfo) {
+      console.error("无法从建议中提取有效信息：", suggestion);
+      // 这里可以添加用户提示，例如一个短暂的toast
+      return;
+    }
+
+    setSavingToKnowledgeBase(prev => ({ ...prev, [index]: true }));
+
+    try {
+      const { error } = await supabase
+        .from('part_knowledge_base')
+        .upsert({
+          part_number: item.part_number,
+          brand: item.brand,
+          alternative_part: alternativeInfo.alternative_part,
+          alternative_brand: alternativeInfo.alternative_brand,
+          source: 'ai_suggestion',
+        }, { onConflict: 'part_number' });
+
+      if (error) {
+        // 如果upsert因为权限等原因失败，则抛出错误
+        throw error;
+      }
+
+      // 更新UI状态，标记为已保存
+      setSavedRows(prev => new Set(prev).add(index));
+
+    } catch (e: any) {
+      console.error("写入知识库失败:", e.message);
+      // 在这里设置一个错误提示给用户
+    } finally {
+      setSavingToKnowledgeBase(prev => ({ ...prev, [index]: false }));
+    }
+  };
+
+
   // --- UI 渲染 ---
 
   // 密码输入遮罩层
@@ -410,7 +470,18 @@ export default function Home() {
 
                 {/* 物料信息表格 */}
                 <div>
-                  <h3 className="font-semibold text-lg mb-2">物料明细</h3>
+                  <div className="flex justify-between items-center mb-2">
+                    <h3 className="font-semibold text-lg">物料明细</h3>
+                    <a 
+                      href={`https://supabase.com/dashboard/project/${process.env.NEXT_PUBLIC_SUPABASE_PROJECT_ID}/editor/table/part_knowledge_base`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center text-sm text-blue-600 hover:text-blue-800 hover:underline"
+                    >
+                      <ExternalLink className="mr-1 h-4 w-4" />
+                      查看公司知识库
+                    </a>
+                  </div>
                   <p className="text-sm text-gray-500 mb-2">录入时间: {new Date().toLocaleString()}</p>
                   <div className="overflow-x-auto border rounded-lg">
                     <table className="min-w-full divide-y divide-gray-200">
@@ -453,11 +524,36 @@ export default function Home() {
                               )}
                             </td>
                             <td className="px-6 py-4 whitespace-nowrap text-sm">
-                              {item.ai_recommendation && item.ai_recommendation !== '暂无平替建议' ? (
-                                <span className="text-blue-600 font-semibold">{item.ai_recommendation}</span>
-                              ) : (
-                                <span className="text-gray-400">暂无平替建议</span>
-                              )}
+                              <div className="flex items-center justify-between">
+                                {
+                                  item.ai_recommendation && item.ai_recommendation !== '暂无平替建议' ? (
+                                    <span className="text-blue-600 font-semibold">{item.ai_recommendation}</span>
+                                  ) : (
+                                    <span className="text-gray-400">暂无平替建议</span>
+                                  )
+                                }
+                                {extractAlternativeInfo(item.ai_recommendation || '') && (
+                                    <button
+                                        onClick={() => handleSaveToKnowledgeBase(item, index)}
+                                        disabled={savingToKnowledgeBase[index] || savedRows.has(index)}
+                                        className="ml-4 p-1.5 text-xs font-medium rounded-md transition-colors disabled:cursor-not-allowed flex items-center bg-gray-100 text-gray-600 hover:bg-gray-200 disabled:bg-green-100 disabled:text-green-700"
+                                    >
+                                        {savingToKnowledgeBase[index] ? (
+                                            <Loader2 className="h-4 w-4 animate-spin" />
+                                        ) : savedRows.has(index) ? (
+                                            <>
+                                                <CheckCircle className="h-4 w-4" />
+                                                <span className="ml-1.5">已收录</span>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <Save className="h-4 w-4" />
+                                                <span className="ml-1.5">收录</span>
+                                            </>
+                                        )}
+                                    </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         ))}
