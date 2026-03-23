@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
           "customer_name": "Extract the customer's name or company name. If not available, leave it as an empty string.",
           "customer_email": "Extract the customer's email. If not available, leave it as an empty string.",
           "country": "Extract the customer's country. If not available, leave it as an empty string.",
-          "source": "Extract the source of the inquiry, e.g., 'wechat', 'email'. If not available, leave it as an empty string."
+          "source": "提取询价的来源，例如 '微信', '邮件'。如果没有提供，则留空。"
         },
         "items": [
           {
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
           "customer_name": "张三",
           "customer_email": "",
           "country": "",
-          "source": "wechat"
+          "source": "微信"
         },
         "items": [
           {

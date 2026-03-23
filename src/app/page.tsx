@@ -54,10 +54,19 @@ export default function Home() {
   const [savingToKnowledgeBase, setSavingToKnowledgeBase] = useState<Record<number, boolean>>({});
   const [savedRows, setSavedRows] = useState<Set<number>>(new Set());
 
-  // --- Step 3: 报价功能 State ---
+  // --- 报价功能 State ---
   const [showQuotePanel, setShowQuotePanel] = useState(false);
   const [quoteItems, setQuoteItems] = useState<QuoteItem[]>([]);
   const [copySuccess, setCopySuccess] = useState(false);
+
+  // --- 快速入库 State ---
+  const [inventoryPartNumber, setInventoryPartNumber] = useState('');
+  const [inventoryBrand, setInventoryBrand] = useState('');
+  const [inventoryStock, setInventoryStock] = useState('');
+  const [inventoryCostPrice, setInventoryCostPrice] = useState('');
+  const [isSavingInventory, setIsSavingInventory] = useState(false);
+  const [inventorySuccess, setInventorySuccess] = useState<string | null>(null);
+  const [inventoryError, setInventoryError] = useState<string | null>(null);
 
 
   // --- 核心业务逻辑 ---
@@ -65,7 +74,6 @@ export default function Home() {
   // 1. 密码验证逻辑
   const handlePasswordSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    // 在实际应用中，密码应该通过更安全的方式管理
     const correctPassword = process.env.NEXT_PUBLIC_INTERNAL_PASSCODE;
     if (password === correctPassword) {
       setIsAuthenticated(true);
@@ -155,7 +163,7 @@ export default function Home() {
     if (files && files.length > 0) handleFileUpload(files[0]);
   };
 
-  // 4. 将数据写入 Supabase 数据库
+  // 4. 将询价数据写入 Supabase
   const handleWriteToSupabase = async () => {
     if (!parsedData) return;
     setIsWriting(true);
@@ -189,7 +197,6 @@ export default function Home() {
 
       setSuccessMessage('数据成功写入 Supabase！现在可以开始核价。');
       
-      // 初始化报价项目
       const initialQuoteItems = parsedData.items.map(item => ({
         ...item,
         our_quote: '',
@@ -197,9 +204,8 @@ export default function Home() {
         use_replacement: false,
       }));
       setQuoteItems(initialQuoteItems);
-      setShowQuotePanel(true); // 显示报价面板
+      setShowQuotePanel(true);
       
-      // 清理输入，但保留 parsedData 用于报价单信息
       setRawText('');
 
     } catch (e: any) {
@@ -210,7 +216,7 @@ export default function Home() {
     }
   };
   
-    // 5. 当解析出新数据时，自动查询知识库替代料
+  // 5. 自动查询知识库替代料
   useEffect(() => {
     if (parsedData && parsedData.items.length > 0 && !parsedData.items[0].recommendation) {
       const fetchRecommendations = async () => {
@@ -293,16 +299,54 @@ export default function Home() {
     }
   };
 
-  // --- Step 3: 报价功能函数 ---
+  // 8. 快速录入库存逻辑
+  const handleInventorySubmit = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setInventoryError(null);
+      setInventorySuccess(null);
 
-  // 8. 更新报价信息
+      if (!inventoryPartNumber.trim() || !inventoryCostPrice.trim()) {
+          setInventoryError("型号和成本底价不能为空。");
+          return;
+      }
+
+      setIsSavingInventory(true);
+      try {
+          const { error } = await supabase
+              .schema('erp_private')
+              .from('internal_inventory')
+              .insert({
+                  part_number: inventoryPartNumber,
+                  brand: inventoryBrand,
+                  stock: inventoryStock ? parseInt(inventoryStock, 10) : null,
+                  cost_price: parseFloat(inventoryCostPrice),
+              });
+
+          if (error) throw error;
+
+          setInventorySuccess("✅ 已成功录入私有库存！");
+          setInventoryPartNumber('');
+          setInventoryBrand('');
+          setInventoryStock('');
+          setInventoryCostPrice('');
+          setTimeout(() => setInventorySuccess(null), 3000);
+
+      } catch (e: any) {
+          console.error("Inventory write error:", e);
+          setInventoryError(`录入失败: ${e.message}`);
+      } finally {
+          setIsSavingInventory(false);
+      }
+  };
+
+  // 9. 更新报价信息
   const handleQuoteChange = (index: number, field: keyof QuoteItem, value: string | boolean) => {
     const updatedItems = [...quoteItems];
     (updatedItems[index] as any)[field] = value;
     setQuoteItems(updatedItems);
   };
 
-  // 9. 复制为邮件正文
+  // 10. 复制为邮件正文
   const handleCopyEmail = () => {
     if (!parsedData) return;
     
@@ -369,247 +413,285 @@ Best regards,
     <>
       <div className="min-h-screen bg-gray-50 text-gray-800 print:hidden">
         <header className="bg-white shadow-sm">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-            <h1 className="text-2xl font-bold text-gray-900">BOM Data Ingestion Hub</h1>
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col items-center justify-center text-center">
+            <h1 className="text-2xl font-bold text-gray-900">智能 BOM 报价工作台</h1>
             <p className="text-sm text-gray-500">一个用于从非结构化文本中提取询价信息的内部工具</p>
           </div>
         </header>
 
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <div className="flex flex-col gap-8">
+          <div className="space-y-8">
 
-            {/* Section 1: 输入区 */}
-            <div className={`bg-white p-6 rounded-lg shadow-md ${showQuotePanel ? 'opacity-50 pointer-events-none' : ''}`}>
-               <div className="flex border-b mb-4">
-                <button onClick={() => setActiveTab('paste')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'paste' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
-                  <FileText className="mr-2 h-5 w-5" /> 粘贴文本
-                </button>
-                <button onClick={() => setActiveTab('upload')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'upload' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
-                  <FileUp className="mr-2 h-5 w-5" /> 上传BOM
-                </button>
-              </div>
-
-              {activeTab === 'paste' && (
-                <div>
-                  <h2 className="text-xl font-semibold mb-4 flex items-center">
-                    <UploadCloud className="mr-2 h-6 w-6 text-blue-500" /> 1. 粘贴询价内容
-                  </h2>
-                  <textarea
-                    value={rawText}
-                    onChange={(e) => setRawText(e.target.value)}
-                    placeholder="请在此处粘贴客户询价的聊天记录或邮件内容..."
-                    className="w-full h-80 p-4 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
-                  />
-                  <button onClick={() => handleParse(rawText)} disabled={isParsing} className="mt-4 w-full bg-blue-600 text-white py-3 rounded-md hover:bg-blue-700 transition duration-300 disabled:bg-blue-300 flex items-center justify-center">
-                    {isParsing ? (<><Loader2 className="mr-2 h-5 w-5 animate-spin" /> AI 解析中...</>) : '开始解析'}
+            {/* --- Top Section: Left-Right Columns --- */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+              
+              {/* Col 1: BOM Input */}
+              <div className={`bg-white p-6 rounded-lg shadow-md`}>
+                 <div className="flex border-b mb-4">
+                  <button onClick={() => setActiveTab('paste')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'paste' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
+                    <FileText className="mr-2 h-5 w-5" /> 粘贴文本
+                  </button>
+                  <button onClick={() => setActiveTab('upload')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'upload' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
+                    <FileUp className="mr-2 h-5 w-5" /> 上传BOM
                   </button>
                 </div>
+
+                {activeTab === 'paste' && (
+                  <div>
+                    <h2 className="text-xl font-semibold mb-4 flex items-center">
+                      <UploadCloud className="mr-2 h-6 w-6 text-blue-500" /> 1. 粘贴询价内容
+                    </h2>
+                    <textarea
+                      value={rawText}
+                      onChange={(e) => setRawText(e.target.value)}
+                      placeholder="请在此处粘贴客户询价的聊天记录或邮件内容..."
+                      className="w-full h-80 p-4 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
+                    />
+                    <button onClick={() => handleParse(rawText)} disabled={isParsing} className="mt-4 w-full bg-blue-600 text-white py-3 rounded-md hover:bg-blue-700 transition duration-300 disabled:bg-blue-300 flex items-center justify-center">
+                      {isParsing ? (<><Loader2 className="mr-2 h-5 w-5 animate-spin" /> AI 解析中...</>) : '开始解析'}
+                    </button>
+                  </div>
+                )}
+
+                {activeTab === 'upload' && (
+                    <div>
+                        <h2 className="text-xl font-semibold mb-4 flex items-center">
+                            <UploadCloud className="mr-2 h-6 w-6 text-blue-500" /> 1. 上传 BOM (Excel/CSV)
+                        </h2>
+                        <div onDragOver={onDragOver} onDrop={onDrop} onClick={() => document.getElementById('file-input')?.click()} className="w-full h-80 p-4 border-2 border-dashed border-gray-300 rounded-md flex flex-col items-center justify-center text-gray-500 hover:border-blue-500 hover:text-blue-500 transition cursor-pointer">
+                            <input type="file" id="file-input" className="hidden" onChange={onFileChange} accept=".xlsx, .xls, .csv" />
+                            <FileUp size={48} className="mb-4" />
+                            <p className="font-semibold">拖拽文件到此处，或点击上传</p>
+                            <p className="text-sm">支持 Excel (.xlsx, .xls) 和 .csv 文件</p>
+                        </div>
+                         <p className="mt-2 text-xs text-gray-500">* 文件内容会被转换成文本，并自动开始解析。如果行数超过100行，将只截取前100行。</p>
+                    </div>
+                )}
+              </div>
+
+              {/* Col 2: Quick Inventory Entry */}
+               <div className="bg-white p-6 rounded-lg shadow-md">
+                 <h2 className="text-xl font-semibold mb-4 flex items-center">
+                    <span className="text-2xl mr-2">🏭</span> 快速录入库存/底价
+                  </h2>
+                  <form onSubmit={handleInventorySubmit} className="space-y-4">
+                      <div>
+                          <label htmlFor="part-number" className="block text-sm font-medium text-gray-700">型号 (Part Number)</label>
+                          <input type="text" id="part-number" value={inventoryPartNumber} onChange={(e) => setInventoryPartNumber(e.target.value)} className="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="例如: STM32F103C8T6" />
+                      </div>
+                       <div>
+                          <label htmlFor="brand" className="block text-sm font-medium text-gray-700">品牌 (Brand)</label>
+                          <input type="text" id="brand" value={inventoryBrand} onChange={(e) => setInventoryBrand(e.target.value)} className="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="例如: ST" />
+                      </div>
+                       <div>
+                          <label htmlFor="stock" className="block text-sm font-medium text-gray-700">现货数量 (Stock)</label>
+                          <input type="number" id="stock" value={inventoryStock} onChange={(e) => setInventoryStock(e.target.value)} className="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="例如: 10000" />
+                      </div>
+                       <div>
+                          <label htmlFor="cost-price" className="block text-sm font-medium text-gray-700">成本底价 (Cost Price ¥)</label>
+                          <input type="number" id="cost-price" value={inventoryCostPrice} onChange={(e) => setInventoryCostPrice(e.target.value)} className="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="例如: 15.5" />
+                      </div>
+                      {inventoryError && (<p className="text-sm text-red-600">{inventoryError}</p>)}
+                      {inventorySuccess && (<p className="text-sm text-green-600">{inventorySuccess}</p>)}
+                      <button type="submit" disabled={isSavingInventory} className="w-full bg-green-600 text-white py-3 rounded-md hover:bg-green-700 transition duration-300 disabled:bg-green-300 flex items-center justify-center">
+                           {isSavingInventory ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <Save className="mr-2 h-5 w-5" />} 快捷入库
+                      </button>
+                  </form>
+               </div>
+            </div>
+
+            {/* --- Bottom Section: Full Width --- */}
+            <div className="col-span-full space-y-8">
+              {/* Section 2: 校验与确认区 */}
+              {parsedData && !showQuotePanel && (
+                <div className="bg-white p-6 rounded-lg shadow-md">
+                  <h2 className="text-xl font-semibold mb-4 flex items-center">
+                    <CheckCircle className="mr-2 h-6 w-6 text-green-500" /> 2. 校验并存入数据库
+                  </h2>
+                  
+                  {error && (<div className="mb-4 p-3 bg-red-100 border border-red-400 text-red-700 rounded-md flex items-center"><AlertTriangle className="h-5 w-5 mr-2"/><strong>错误:</strong> {error}</div>)}
+                  
+                  <div className="space-y-6">
+                    <div>
+                      <h3 className="font-semibold text-lg mb-2">客户信息</h3>
+                      <div className="bg-gray-100 p-4 rounded-lg">
+                        <p><strong>客户名称:</strong> {parsedData.customerInfo.customer_name || 'N/A'}</p>
+                        <p><strong>邮箱:</strong> {parsedData.customerInfo.customer_email || 'N/A'}</p>
+                        <p><strong>国家:</strong> {parsedData.customerInfo.country || 'N/A'}</p>
+                        <p><strong>来源:</strong> {parsedData.customerInfo.source === 'wechat' ? '微信' : parsedData.customerInfo.source === 'email' ? '邮件' : parsedData.customerInfo.source || 'N/A'}</p>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between items-center mb-2">
+                        <h3 className="font-semibold text-lg">物料明细</h3>
+                        <a href={`https://supabase.com/dashboard/project/${process.env.NEXT_PUBLIC_SUPABASE_PROJECT_ID}/editor/table/part_knowledge_base`} target="_blank" rel="noopener noreferrer" className="flex items-center text-sm text-blue-600 hover:text-blue-800 hover:underline">
+                          <ExternalLink className="mr-1 h-4 w-4" />
+                          📚 查看公司知识库
+                        </a>
+                      </div>
+                      <p className="text-sm text-gray-500 mb-2">录入时间: {new Date().toLocaleString()}</p>
+                      <div className="overflow-x-auto border rounded-lg">
+                        <table className="w-full divide-y divide-gray-200">
+                          <thead className="bg-gray-50">
+                            <tr>
+                              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">物料型号</th>
+                              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">品牌</th>
+                              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">数量</th>
+                              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">目标价</th>
+                              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">货币</th>
+                              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">AI 推荐</th>
+                              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">AI 专家建议</th>
+                            </tr>
+                          </thead>
+                          <tbody className="bg-white divide-y divide-gray-200">
+                            {parsedData.items.map((item, index) => (
+                              <tr key={index}>
+                                <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{item.part_number}</td>
+                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.brand || 'N/A'}</td>
+                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.quantity ?? 'N/A'}</td>
+                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.target_price ?? 'N/A'}</td>
+                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.currency || 'N/A'}</td>
+                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                  {isFetchingRecommendations ? (
+                                    <div className="flex items-center text-gray-400"><Loader2 className="mr-2 h-4 w-4 animate-spin" />查询中...</div>
+                                  ) : item.recommendation ? (
+                                    item.recommendation.startsWith('推荐') ? (
+                                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                                        <Sparkles className="mr-1.5 h-3 w-3" />
+                                        {item.recommendation}
+                                      </span>
+                                    ) : ( item.recommendation )
+                                  ) : ( <span className="text-gray-400">暂无推荐</span> )}
+                                </td>
+                                <td className="px-6 py-4 text-sm">
+                                  <div className="flex items-center justify-between">
+                                    { item.ai_recommendation && item.ai_recommendation !== '暂无平替建议' ? (
+                                        <span className="text-blue-600 font-semibold">{item.ai_recommendation}</span>
+                                      ) : (
+                                        <span className="text-gray-400">暂无平替建议</span>
+                                      )
+                                    }
+                                    {extractAlternativeInfo(item.ai_recommendation || '') && (
+                                        <button
+                                            onClick={() => handleSaveToKnowledgeBase(item, index)}
+                                            disabled={savingToKnowledgeBase[index] || savedRows.has(index)}
+                                            className="ml-4 p-1.5 text-xs font-medium rounded-md transition-colors disabled:cursor-not-allowed flex items-center bg-blue-100 text-blue-700 hover:bg-blue-200 disabled:bg-green-100 disabled:text-green-800"
+                                        >
+                                            {savingToKnowledgeBase[index] ? (
+                                                <Loader2 className="h-4 w-4 animate-spin" />
+                                            ) : savedRows.has(index) ? (
+                                                <><CheckCircle className="h-4 w-4" /><span className="ml-1.5">✅ 已收录</span></>
+                                            ) : (
+                                                <><Save className="h-4 w-4" /><span className="ml-1.5">💾 收录</span></>
+                                            )}
+                                        </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    <button onClick={handleWriteToSupabase} disabled={isWriting} className="w-full bg-green-600 text-white py-3 rounded-md hover:bg-green-700 transition duration-300 disabled:bg-green-300 flex items-center justify-center">
+                      {isWriting ? (<><Loader2 className="mr-2 h-5 w-5 animate-spin" /> 写入中...</>) : (<><Database className="mr-2 h-5 w-5" /> 确认写入 Supabase</>)}
+                    </button>
+                  </div>
+                </div>
+              )}
+              
+              {/* 初始状态提示 */}
+              {!parsedData && !isParsing && (
+                  <div className="bg-white p-6 rounded-lg shadow-md text-center text-gray-500 py-16">
+                      <p>解析结果将在此处显示</p>
+                  </div>
               )}
 
-              {activeTab === 'upload' && (
-                  <div>
-                      <h2 className="text-xl font-semibold mb-4 flex items-center">
-                          <UploadCloud className="mr-2 h-6 w-6 text-blue-500" /> 1. 上传 BOM (Excel/CSV)
-                      </h2>
-                      <div onDragOver={onDragOver} onDrop={onDrop} onClick={() => document.getElementById('file-input')?.click()} className="w-full h-80 p-4 border-2 border-dashed border-gray-300 rounded-md flex flex-col items-center justify-center text-gray-500 hover:border-blue-500 hover:text-blue-500 transition cursor-pointer">
-                          <input type="file" id="file-input" className="hidden" onChange={onFileChange} accept=".xlsx, .xls, .csv" />
-                          <FileUp size={48} className="mb-4" />
-                          <p className="font-semibold">拖拽文件到此处，或点击上传</p>
-                          <p className="text-sm">支持 Excel (.xlsx, .xls) 和 .csv 文件</p>
-                      </div>
-                       <p className="mt-2 text-xs text-gray-500">* 文件内容会被转换成文本，并自动开始解析。如果行数超过100行，将只截取前100行。</p>
+              {/* Section 3: 报价面板 */}
+              {showQuotePanel && parsedData && (
+                <div className="bg-white p-6 rounded-lg shadow-md space-y-6">
+                  <h2 className="text-xl font-semibold mb-4 flex items-center">
+                    <CheckCircle className="mr-2 h-6 w-6 text-green-500" /> 3. 业务核价与生成报价单
+                  </h2>
+                  
+                  {successMessage && (<div className="mb-4 p-3 bg-green-100 border border-green-400 text-green-700 rounded-md flex items-center"><CheckCircle className="h-5 w-5 mr-2"/><strong>成功:</strong> {successMessage}</div>)}
+
+                  <div className="overflow-x-auto border rounded-lg">
+                    <table className="w-full divide-y divide-gray-200">
+                      <thead className="bg-gray-50">
+                        <tr>
+                          <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">原型号 / AI平替</th>
+                          <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">目标价</th>
+                          <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">我方报价</th>
+                          <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">交期</th>
+                          <th className="px-2 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">采用平替?</th>
+                        </tr>
+                      </thead>
+                      <tbody className="bg-white divide-y divide-gray-200">
+                        {quoteItems.map((item, index) => (
+                          <tr key={index}>
+                            <td className="px-4 py-4 whitespace-nowrap text-sm">
+                              <p className="font-medium text-gray-900">{item.part_number}</p>
+                              {(item.ai_recommendation || item.recommendation) && (item.ai_recommendation !== '暂无平替建议' && item.recommendation !== '暂无推荐') &&
+                                <p className="text-xs text-blue-600">{item.ai_recommendation || item.recommendation}</p>
+                              }
+                            </td>
+                            <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-500">{item.target_price ?? 'N/A'} {item.currency}</td>
+                            <td className="px-4 py-4">
+                              <div className="flex items-center">
+                                <span className="text-gray-500 mr-1">¥</span>
+                                <input 
+                                  type="text"
+                                  className="w-24 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                  value={item.our_quote}
+                                  onChange={(e) => handleQuoteChange(index, 'our_quote', e.target.value)}
+                                />
+                              </div>
+                            </td>
+                            <td className="px-4 py-4">
+                              <div className="flex items-center">
+                                <input 
+                                  type="text"
+                                  className="w-24 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                  value={item.lead_time}
+                                  onChange={(e) => handleQuoteChange(index, 'lead_time', e.target.value)}
+                                />
+                                <span className="text-gray-500 ml-1">天</span>
+                              </div>
+                            </td>
+                            <td className="px-2 py-4 text-center">
+                              <input 
+                                type="checkbox"
+                                className="h-5 w-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                                checked={item.use_replacement}
+                                onChange={(e) => handleQuoteChange(index, 'use_replacement', e.target.checked)}
+                                disabled={!extractAlternativeInfo(item.ai_recommendation || item.recommendation || '')}
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
+                  <div className="flex space-x-4">
+                    <button onClick={() => window.print()} className="w-full bg-indigo-600 text-white py-3 rounded-md hover:bg-indigo-700 transition duration-300 flex items-center justify-center">
+                      <Printer className="mr-2 h-5 w-5" /> 预览并打印 PDF
+                    </button>
+                    <button onClick={handleCopyEmail} disabled={copySuccess} className="w-full bg-teal-600 text-white py-3 rounded-md hover:bg-teal-700 transition duration-300 flex items-center justify-center disabled:bg-teal-400">
+                      {copySuccess ? <ClipboardCheck className="mr-2 h-5 w-5" /> : <Mail className="mr-2 h-5 w-5" />}
+                      {copySuccess ? '已复制!' : '复制为邮件正文'}
+                    </button>
+                  </div>
+                   <button onClick={() => { setParsedData(null); setShowQuotePanel(false); setSuccessMessage(null); setError(null); }} className="w-full text-sm text-gray-600 hover:text-blue-600 hover:underline mt-4">
+                      + 发起一个新BOM的解析
+                    </button>
+                </div>
               )}
             </div>
 
-            {/* Section 2: 校验与确认区 */}
-            {parsedData && !showQuotePanel && (
-              <div className="bg-white p-6 rounded-lg shadow-md">
-                <h2 className="text-xl font-semibold mb-4 flex items-center">
-                  <CheckCircle className="mr-2 h-6 w-6 text-green-500" /> 2. 校验并存入数据库
-                </h2>
-                
-                {error && (<div className="mb-4 p-3 bg-red-100 border border-red-400 text-red-700 rounded-md flex items-center"><AlertTriangle className="h-5 w-5 mr-2"/><strong>错误:</strong> {error}</div>)}
-                
-                <div className="space-y-6">
-                  <div>
-                    <h3 className="font-semibold text-lg mb-2">客户信息</h3>
-                    <div className="bg-gray-100 p-4 rounded-lg">
-                      <p><strong>客户名称:</strong> {parsedData.customerInfo.customer_name || 'N/A'}</p>
-                      <p><strong>邮箱:</strong> {parsedData.customerInfo.customer_email || 'N/A'}</p>
-                      <p><strong>国家:</strong> {parsedData.customerInfo.country || 'N/A'}</p>
-                      <p><strong>来源:</strong> {parsedData.customerInfo.source || 'N/A'}</p>
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between items-center mb-2">
-                      <h3 className="font-semibold text-lg">物料明细</h3>
-                      <a href={`https://supabase.com/dashboard/project/${process.env.NEXT_PUBLIC_SUPABASE_PROJECT_ID}/editor/table/part_knowledge_base`} target="_blank" rel="noopener noreferrer" className="flex items-center text-sm text-blue-600 hover:text-blue-800 hover:underline">
-                        <ExternalLink className="mr-1 h-4 w-4" />
-                        📚 查看公司知识库
-                      </a>
-                    </div>
-                    <p className="text-sm text-gray-500 mb-2">录入时间: {new Date().toLocaleString()}</p>
-                    <div className="overflow-x-auto border rounded-lg">
-                      <table className="w-full divide-y divide-gray-200">
-                        <thead className="bg-gray-50">
-                          <tr>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">物料型号</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">品牌</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">数量</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">目标价</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">货币</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">AI 推荐</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">AI 专家建议</th>
-                          </tr>
-                        </thead>
-                        <tbody className="bg-white divide-y divide-gray-200">
-                          {parsedData.items.map((item, index) => (
-                            <tr key={index}>
-                              <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{item.part_number}</td>
-                              <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.brand || 'N/A'}</td>
-                              <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.quantity ?? 'N/A'}</td>
-                              <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.target_price ?? 'N/A'}</td>
-                              <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.currency || 'N/A'}</td>
-                              <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                {isFetchingRecommendations ? (
-                                  <div className="flex items-center text-gray-400"><Loader2 className="mr-2 h-4 w-4 animate-spin" />查询中...</div>
-                                ) : item.recommendation ? (
-                                  item.recommendation.startsWith('推荐') ? (
-                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                                      <Sparkles className="mr-1.5 h-3 w-3" />
-                                      {item.recommendation}
-                                    </span>
-                                  ) : ( item.recommendation )
-                                ) : ( <span className="text-gray-400">暂无推荐</span> )}
-                              </td>
-                              <td className="px-6 py-4 text-sm">
-                                <div className="flex items-center justify-between">
-                                  { item.ai_recommendation && item.ai_recommendation !== '暂无平替建议' ? (
-                                      <span className="text-blue-600 font-semibold">{item.ai_recommendation}</span>
-                                    ) : (
-                                      <span className="text-gray-400">暂无平替建议</span>
-                                    )
-                                  }
-                                  {extractAlternativeInfo(item.ai_recommendation || '') && (
-                                      <button
-                                          onClick={() => handleSaveToKnowledgeBase(item, index)}
-                                          disabled={savingToKnowledgeBase[index] || savedRows.has(index)}
-                                          className="ml-4 p-1.5 text-xs font-medium rounded-md transition-colors disabled:cursor-not-allowed flex items-center bg-blue-100 text-blue-700 hover:bg-blue-200 disabled:bg-green-100 disabled:text-green-800"
-                                      >
-                                          {savingToKnowledgeBase[index] ? (
-                                              <Loader2 className="h-4 w-4 animate-spin" />
-                                          ) : savedRows.has(index) ? (
-                                              <><CheckCircle className="h-4 w-4" /><span className="ml-1.5">✅ 已收录</span></>
-                                          ) : (
-                                              <><Save className="h-4 w-4" /><span className="ml-1.5">💾 收录</span></>
-                                          )}
-                                      </button>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                  <button onClick={handleWriteToSupabase} disabled={isWriting} className="w-full bg-green-600 text-white py-3 rounded-md hover:bg-green-700 transition duration-300 disabled:bg-green-300 flex items-center justify-center">
-                    {isWriting ? (<><Loader2 className="mr-2 h-5 w-5 animate-spin" /> 写入中...</>) : (<><Database className="mr-2 h-5 w-5" /> 确认写入 Supabase</>)}
-                  </button>
-                </div>
-              </div>
-            )}
-            
-            {/* 初始状态提示 */}
-            {!parsedData && !isParsing && (
-                <div className="bg-white p-6 rounded-lg shadow-md text-center text-gray-500 py-16">
-                    <p>解析结果将在此处显示</p>
-                </div>
-            )}
-
-            {/* Section 3: 报价面板 */}
-            {showQuotePanel && parsedData && (
-              <div className="bg-white p-6 rounded-lg shadow-md space-y-6">
-                <h2 className="text-xl font-semibold mb-4 flex items-center">
-                  <CheckCircle className="mr-2 h-6 w-6 text-green-500" /> 3. 业务核价与生成报价单
-                </h2>
-                
-                {successMessage && (<div className="mb-4 p-3 bg-green-100 border border-green-400 text-green-700 rounded-md flex items-center"><CheckCircle className="h-5 w-5 mr-2"/><strong>成功:</strong> {successMessage}</div>)}
-
-                <div className="overflow-x-auto border rounded-lg">
-                  <table className="w-full divide-y divide-gray-200">
-                    <thead className="bg-gray-50">
-                      <tr>
-                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">原型号 / AI平替</th>
-                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">目标价</th>
-                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">我方报价</th>
-                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">交期</th>
-                        <th className="px-2 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">采用平替?</th>
-                      </tr>
-                    </thead>
-                    <tbody className="bg-white divide-y divide-gray-200">
-                      {quoteItems.map((item, index) => (
-                        <tr key={index}>
-                          <td className="px-4 py-4 whitespace-nowrap text-sm">
-                            <p className="font-medium text-gray-900">{item.part_number}</p>
-                            {(item.ai_recommendation || item.recommendation) && (item.ai_recommendation !== '暂无平替建议' && item.recommendation !== '暂无推荐') &&
-                              <p className="text-xs text-blue-600">{item.ai_recommendation || item.recommendation}</p>
-                            }
-                          </td>
-                          <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-500">{item.target_price ?? 'N/A'} {item.currency}</td>
-                          <td className="px-4 py-4">
-                            <div className="flex items-center">
-                              <span className="text-gray-500 mr-1">¥</span>
-                              <input 
-                                type="text"
-                                className="w-24 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
-                                value={item.our_quote}
-                                onChange={(e) => handleQuoteChange(index, 'our_quote', e.target.value)}
-                              />
-                            </div>
-                          </td>
-                          <td className="px-4 py-4">
-                            <div className="flex items-center">
-                              <input 
-                                type="text"
-                                className="w-24 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
-                                value={item.lead_time}
-                                onChange={(e) => handleQuoteChange(index, 'lead_time', e.target.value)}
-                              />
-                              <span className="text-gray-500 ml-1">天</span>
-                            </div>
-                          </td>
-                          <td className="px-2 py-4 text-center">
-                            <input 
-                              type="checkbox"
-                              className="h-5 w-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-                              checked={item.use_replacement}
-                              onChange={(e) => handleQuoteChange(index, 'use_replacement', e.target.checked)}
-                              disabled={!extractAlternativeInfo(item.ai_recommendation || item.recommendation || '')}
-                            />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="flex space-x-4">
-                  <button onClick={() => window.print()} className="w-full bg-indigo-600 text-white py-3 rounded-md hover:bg-indigo-700 transition duration-300 flex items-center justify-center">
-                    <Printer className="mr-2 h-5 w-5" /> 预览并打印 PDF
-                  </button>
-                  <button onClick={handleCopyEmail} disabled={copySuccess} className="w-full bg-teal-600 text-white py-3 rounded-md hover:bg-teal-700 transition duration-300 flex items-center justify-center disabled:bg-teal-400">
-                    {copySuccess ? <ClipboardCheck className="mr-2 h-5 w-5" /> : <Mail className="mr-2 h-5 w-5" />}
-                    {copySuccess ? '已复制!' : '复制为邮件正文'}
-                  </button>
-                </div>
-                 <button onClick={() => { setParsedData(null); setShowQuotePanel(false); setSuccessMessage(null); setError(null); }} className="w-full text-sm text-gray-600 hover:text-blue-600 hover:underline mt-4">
-                    + 发起一个新BOM的解析
-                  </button>
-              </div>
-            )}
           </div>
         </main>
       </div>
