@@ -5,8 +5,19 @@ import { useState, useEffect } from 'react';
 // 导入 Supabase 客户端，用于与数据库交互
 import { supabase } from '@/lib/supabase';
 // 导入 lucide-react 的图标，用于美化 UI
-import { UploadCloud, X, CheckCircle, ArrowRight, Loader2, KeyRound, AlertTriangle, Database, FileText, FileUp } from 'lucide-react';
+import { UploadCloud, X, CheckCircle, ArrowRight, Loader2, KeyRound, AlertTriangle, Database, FileText, FileUp, Sparkles } from 'lucide-react';
 import * as XLSX from 'xlsx';
+
+// 定义物料行的数据结构，增加替代推荐字段
+interface BomItem {
+  part_number: string;
+  brand: string;
+  quantity: number | null;
+  target_price: number | null;
+  currency: string;
+  recommendation?: string; // 新增字段，用于存放替代推荐信息
+  ai_recommendation?: string; // 新增字段，用于存放AI专家建议
+}
 
 // 定义 AI 解析结果的数据结构
 interface ParsedData {
@@ -16,13 +27,7 @@ interface ParsedData {
     country: string;
     source: string;
   };
-  items: {
-    part_number: string;
-    brand: string;
-    quantity: number | null;
-    target_price: number | null;
-    currency: string;
-  }[];
+  items: BomItem[];
 }
 
 // 主页面组件
@@ -47,6 +52,8 @@ export default function Home() {
   const [password, setPassword] = useState('');
   // 标记密码是否错误
   const [passwordError, setPasswordError] = useState(false);
+  // 标记是否正在获取替代推荐
+  const [isFetchingRecommendations, setIsFetchingRecommendations] = useState(false);
 
 
   // --- 核心业务逻辑 ---
@@ -212,6 +219,45 @@ export default function Home() {
     }
   };
 
+  // 5. 当解析出新数据时，自动查询替代料
+  useEffect(() => {
+    // 确保有解析数据，有物料，并且还没有进行过推荐查询
+    if (parsedData && parsedData.items.length > 0 && !parsedData.items[0].recommendation) {
+      const fetchRecommendations = async () => {
+        setIsFetchingRecommendations(true);
+        try {
+          const updatedItems = await Promise.all(
+            parsedData.items.map(async (item) => {
+              const { data, error } = await supabase
+                .from('part_knowledge_base')
+                .select('alternative_part, alternative_brand')
+                .eq('part_number', item.part_number)
+                .single();
+
+              if (error || !data || !data.alternative_part) {
+                return { ...item, recommendation: '暂无推荐' };
+              }
+              
+              const recommendation = `推荐平替: ${data.alternative_part} (${data.alternative_brand || 'N/A'})`;
+              return { ...item, recommendation };
+            })
+          );
+
+          setParsedData(prevData => prevData ? { ...prevData, items: updatedItems } : null);
+
+        } catch (e: any) {
+          console.error('Error fetching recommendations:', e);
+          const updatedItems = parsedData.items.map(item => ({ ...item, recommendation: '查询失败' }));
+          setParsedData(prevData => prevData ? { ...prevData, items: updatedItems } : null);
+        } finally {
+          setIsFetchingRecommendations(false);
+        }
+      };
+
+      fetchRecommendations();
+    }
+  }, [parsedData]); // 仅当 parsedData 对象本身发生变化时触发
+
   // --- UI 渲染 ---
 
   // 密码输入遮罩层
@@ -375,6 +421,8 @@ export default function Home() {
                           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">数量</th>
                           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">目标价</th>
                           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">货币</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">AI 推荐</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">AI 专家建议</th>
                         </tr>
                       </thead>
                       <tbody className="bg-white divide-y divide-gray-200">
@@ -385,6 +433,32 @@ export default function Home() {
                             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.quantity ?? 'N/A'}</td>
                             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.target_price ?? 'N/A'}</td>
                             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.currency || 'N/A'}</td>
+                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                              {isFetchingRecommendations ? (
+                                <div className="flex items-center text-gray-400">
+                                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                  查询中...
+                                </div>
+                              ) : item.recommendation ? (
+                                item.recommendation.startsWith('推荐') ? (
+                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                                    <Sparkles className="mr-1.5 h-3 w-3" />
+                                    {item.recommendation}
+                                  </span>
+                                ) : (
+                                  item.recommendation
+                                )
+                              ) : (
+                                <span className="text-gray-400">暂无推荐</span>
+                              )}
+                            </td>
+                            <td className="px-6 py-4 whitespace-nowrap text-sm">
+                              {item.ai_recommendation && item.ai_recommendation !== '暂无平替建议' ? (
+                                <span className="text-blue-600 font-semibold">{item.ai_recommendation}</span>
+                              ) : (
+                                <span className="text-gray-400">暂无平替建议</span>
+                              )}
+                            </td>
                           </tr>
                         ))}
                       </tbody>

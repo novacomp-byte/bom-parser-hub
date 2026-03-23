@@ -36,7 +36,8 @@ export async function POST(req: NextRequest) {
             "brand": "Intelligently extract the brand of the material. If not available, return an empty string.",
             "quantity": "Extract the required quantity as a number. If not available, use null.",
             "target_price": "Extract the target price as a number. If not available, use null.",
-            "currency": "Intelligently extract the currency unit of the target price (e.g., USD, RMB, $, ¥). If not explicitly stated, but there is a target price, default to \"USD\"."
+            "currency": "Intelligently extract the currency unit of the target price (e.g., USD, RMB, $, ¥). If not explicitly stated, but there is a target price, default to \"USD\".",
+            "ai_recommendation": "As a senior component application engineer, recommend 1-2 compatible alternative models for this part number (prioritizing well-known domestic brands like 3PEAK, SGMICRO, CJ, etc.). Format: 'Alternative: [Model] ([Brand]) | Reason: [Brief one-sentence reason]'. If no suitable recommendation, return 'No alternative suggestion.'"
           }
         ]
       }
