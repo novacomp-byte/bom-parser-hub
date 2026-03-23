@@ -3,24 +3,20 @@ import { NextRequest, NextResponse } from 'next/server';
 import OpenAI from 'openai';
 
 // 初始化 OpenAI 客户端
-// 使用环境变量中的 API Key，确保密钥的安全性
+// 【修复点1：加入阿里云专用通道 baseURL】
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
+  baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
 });
 
-// 定义 API 路由的处理函数
 export async function POST(req: NextRequest) {
   try {
-    // 从请求体中解析出非结构化的文本内容
     const { text } = await req.json();
 
-    // 检查文本内容是否存在
     if (!text) {
       return NextResponse.json({ error: 'Text content is required' }, { status: 400 });
     }
 
-    // 定义一个强有力的 System Prompt，强制要求 OpenAI 返回 JSON 格式
-    // 这是确保数据结构一致性的关键
     const systemPrompt = `
       You are an intelligent assistant for an electronics component trading company.
       Your task is to parse unstructured text from various sources (like WeChat, email) and extract key inquiry information.
@@ -63,9 +59,9 @@ export async function POST(req: NextRequest) {
       Now, parse the following text.
     `;
 
-    // 调用 OpenAI 的 Chat Completions API
+    // 【修复点2：将模型指定为阿里云的高性价比模型 qwen-plus】
     const response = await openai.chat.completions.create({
-      model: 'gpt-4-turbo', // 或者使用其他你偏好的模型，如 gpt-3.5-turbo
+      model: 'qwen-plus', 
       messages: [
         {
           role: 'system',
@@ -76,26 +72,20 @@ export async function POST(req: NextRequest) {
           content: text,
         },
       ],
-      // 强制要求模型返回 JSON 对象
       response_format: { type: 'json_object' },
     });
 
-    // 获取 AI 返回的内容
     const content = response.choices[0].message.content;
 
     if (!content) {
       throw new Error('OpenAI did not return any content.');
     }
 
-    // 将 AI 返回的 JSON 字符串解析为对象
     const parsedJson = JSON.parse(content);
-
-    // 将解析后的 JSON 数据作为响应返回给前端
     return NextResponse.json(parsedJson);
 
   } catch (error) {
-    console.error('Error calling OpenAI API:', error);
-    // 如果发生错误，返回一个错误信息
+    console.error('Error calling AI API:', error);
     return NextResponse.json({ error: 'Failed to parse data from AI' }, { status: 500 });
   }
 }
