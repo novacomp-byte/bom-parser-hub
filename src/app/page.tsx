@@ -59,6 +59,10 @@ export default function Home() {
   const [quoteItems, setQuoteItems] = useState<QuoteItem[]>([]);
   const [copySuccess, setCopySuccess] = useState(false);
 
+  // --- 库存相关 State ---
+  const [inventoryData, setInventoryData] = useState<Record<string, { stock: number | null; price: number | null }>>({});
+  const [isCheckingInventory, setIsCheckingInventory] = useState(false);
+
   // --- 快速入库 State ---
   const [inventoryPartNumber, setInventoryPartNumber] = useState('');
   const [inventoryBrand, setInventoryBrand] = useState('');
@@ -82,6 +86,34 @@ export default function Home() {
       setPasswordError(true);
     }
   };
+
+  // 新增逻辑: 当报价项出现时，自动查询内部库存
+  useEffect(() => {
+    if (quoteItems.length > 0) {
+      const checkInventory = async () => {
+        setIsCheckingInventory(true);
+        const newInventoryData: Record<string, { stock: number | null; price: number | null }> = {};
+        for (const item of quoteItems) {
+          const { data, error } = await supabase
+            .schema('erp_private')
+            .from('internal_inventory')
+            .select('actual_stock, cost_price')
+            .eq('part_number', item.part_number)
+            .single();
+
+          if (data) {
+            newInventoryData[item.part_number] = {
+              stock: data.actual_stock,
+              price: data.cost_price,
+            };
+          }
+        }
+        setInventoryData(newInventoryData);
+        setIsCheckingInventory(false);
+      };
+      checkInventory();
+    }
+  }, [quoteItems]);
 
   // 2. 调用后端 API 解析文本
   const handleParse = async (textToParse: string) => {
@@ -255,7 +287,8 @@ export default function Home() {
   // 6. 解析AI建议的辅助函数
   const extractAlternativeInfo = (aiSuggestion: string): { alternative_part: string; alternative_brand: string } | null => {
     if (!aiSuggestion || aiSuggestion.includes('暂无')) return null;
-    const match = aiSuggestion.match(/(?:推荐平替|Alternative):\s*([^\s(]+)\s*\(([^)]+)\)/);
+    // 修复点：优化正则表达式以匹配 "平替型号：SY8303ABC (Silergy)" 这种格式
+    const match = aiSuggestion.match(/(?:平替型号|推荐平替|Alternative)[：:]\s*([^\s(]+)\s*\(([^)]+)\)/);
     if (match && match[1] && match[2]) {
       return {
         alternative_part: match[1].trim(),
@@ -267,12 +300,13 @@ export default function Home() {
 
   // 7. 将 AI 建议保存到知识库
   const handleSaveToKnowledgeBase = async (item: BomItem, index: number) => {
-    const suggestion = item.ai_recommendation || item.recommendation;
-    if (!suggestion) return;
+    const suggestion = item.ai_recommendation;
+    if (!suggestion || suggestion.includes('暂无')) return;
 
     const alternativeInfo = extractAlternativeInfo(suggestion);
     if (!alternativeInfo) {
       console.error("无法从建议中提取有效信息：", suggestion);
+      setError(`无法从建议中提取有效信息: ${suggestion}`);
       return;
     }
 
@@ -286,6 +320,8 @@ export default function Home() {
           brand: item.brand,
           alternative_part: alternativeInfo.alternative_part,
           alternative_brand: alternativeInfo.alternative_brand,
+          // 核心逻辑修复：增加 notes 字段以存储完整的 AI 建议
+          notes: suggestion,
           source: 'ai_suggestion',
         }, { onConflict: 'part_number' });
 
@@ -488,8 +524,13 @@ Best regards,
                           <input type="number" id="stock" value={inventoryStock} onChange={(e) => setInventoryStock(e.target.value)} className="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="例如: 10000" />
                       </div>
                        <div>
-                          <label htmlFor="cost-price" className="block text-sm font-medium text-gray-700">成本底价 (Cost Price ¥)</label>
-                          <input type="number" id="cost-price" value={inventoryCostPrice} onChange={(e) => setInventoryCostPrice(e.target.value)} className="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="例如: 15.5" />
+                          <label htmlFor="cost-price" className="block text-sm font-medium text-gray-700">成本底价</label>
+                          <div className="mt-1 relative rounded-md shadow-sm">
+                              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                                  <span className="text-gray-500 sm:text-sm">¥</span>
+                              </div>
+                              <input type="number" id="cost-price" value={inventoryCostPrice} onChange={(e) => setInventoryCostPrice(e.target.value)} className="block w-full pl-7 pr-3 py-2 bg-white border border-gray-300 rounded-md placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="例如: 15.5" />
+                          </div>
                       </div>
                       {inventoryError && (<p className="text-sm text-red-600">{inventoryError}</p>)}
                       {inventorySuccess && (<p className="text-sm text-green-600">{inventorySuccess}</p>)}
@@ -542,6 +583,7 @@ Best regards,
                               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">货币</th>
                               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">AI 推荐</th>
                               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">AI 专家建议</th>
+                              <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">操作</th>
                             </tr>
                           </thead>
                           <tbody className="bg-white divide-y divide-gray-200">
@@ -564,30 +606,30 @@ Best regards,
                                     ) : ( item.recommendation )
                                   ) : ( <span className="text-gray-400">暂无推荐</span> )}
                                 </td>
-                                <td className="px-6 py-4 text-sm">
-                                  <div className="flex items-center justify-between">
-                                    { item.ai_recommendation && item.ai_recommendation !== '暂无平替建议' ? (
-                                        <span className="text-blue-600 font-semibold">{item.ai_recommendation}</span>
-                                      ) : (
-                                        <span className="text-gray-400">暂无平替建议</span>
-                                      )
-                                    }
+                                <td className="px-6 py-4 text-sm text-blue-600 font-semibold">
+                                  { item.ai_recommendation && item.ai_recommendation !== '暂无平替建议' ? (
+                                      <span>{item.ai_recommendation}</span>
+                                    ) : (
+                                      <span className="text-gray-400 font-normal">暂无平替建议</span>
+                                    )
+                                  }
+                                </td>
+                                <td className="px-6 py-4 text-center">
                                     {extractAlternativeInfo(item.ai_recommendation || '') && (
                                         <button
                                             onClick={() => handleSaveToKnowledgeBase(item, index)}
                                             disabled={savingToKnowledgeBase[index] || savedRows.has(index)}
-                                            className="ml-4 p-1.5 text-xs font-medium rounded-md transition-colors disabled:cursor-not-allowed flex items-center bg-blue-100 text-blue-700 hover:bg-blue-200 disabled:bg-green-100 disabled:text-green-800"
+                                            className="p-2 text-xs font-medium rounded-md transition-colors disabled:cursor-not-allowed flex items-center bg-blue-100 text-blue-700 hover:bg-blue-200 disabled:bg-green-100 disabled:text-green-800"
                                         >
                                             {savingToKnowledgeBase[index] ? (
                                                 <Loader2 className="h-4 w-4 animate-spin" />
                                             ) : savedRows.has(index) ? (
-                                                <><CheckCircle className="h-4 w-4" /><span className="ml-1.5">✅ 已收录</span></>
+                                                <><CheckCircle className="h-4 w-4" /><span className="ml-1.5">已收录</span></>
                                             ) : (
                                                 <><Save className="h-4 w-4" /><span className="ml-1.5">💾 收录</span></>
                                             )}
                                         </button>
                                     )}
-                                  </div>
                                 </td>
                               </tr>
                             ))}
@@ -635,6 +677,13 @@ Best regards,
                           <tr key={index}>
                             <td className="px-4 py-4 whitespace-nowrap text-sm">
                               <p className="font-medium text-gray-900">{item.part_number}</p>
+                              {isCheckingInventory ? (
+                                <p className="text-xs text-gray-400">库存查询中...</p>
+                              ) : inventoryData[item.part_number] ? (
+                                <p className="text-xs text-red-600 font-bold">
+                                  🔥 本厂现货: {inventoryData[item.part_number].stock} | 成本: ¥{inventoryData[item.part_number].price}
+                                </p>
+                              ) : null}
                               {(item.ai_recommendation || item.recommendation) && (item.ai_recommendation !== '暂无平替建议' && item.recommendation !== '暂无推荐') &&
                                 <p className="text-xs text-blue-600">{item.ai_recommendation || item.recommendation}</p>
                               }
