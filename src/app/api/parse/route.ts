@@ -88,4 +88,4 @@ export async function POST(req: NextRequest) {
     console.error('Error calling AI API:', error);
     return NextResponse.json({ error: 'Failed to parse data from AI' }, { status: 500 });
   }
-}
+}  
