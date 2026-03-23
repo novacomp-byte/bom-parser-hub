@@ -164,6 +164,7 @@ export default function Home() {
 
     try {
       const { data: inquiryData, error: inquiryError } = await supabase
+        .schema('erp_private')
         .from('inquiries')
         .insert({ ...parsedData.customerInfo, status: 'pending' })
         .select('id')
@@ -183,7 +184,7 @@ export default function Home() {
         status: 'pending',
       }));
 
-      const { error: itemsError } = await supabase.from('inquiry_items').insert(itemsToInsert);
+      const { error: itemsError } = await supabase.schema('erp_private').from('inquiry_items').insert(itemsToInsert);
       if (itemsError) throw itemsError;
 
       setSuccessMessage('数据成功写入 Supabase！现在可以开始核价。');
@@ -218,6 +219,7 @@ export default function Home() {
           const updatedItems = await Promise.all(
             parsedData.items.map(async (item) => {
               const { data, error } = await supabase
+                .schema('erp_private')
                 .from('part_knowledge_base')
                 .select('alternative_part, alternative_brand')
                 .eq('part_number', item.part_number)
@@ -271,6 +273,7 @@ export default function Home() {
     setSavingToKnowledgeBase(prev => ({ ...prev, [index]: true }));
     try {
       const { error } = await supabase
+        .schema('erp_private')
         .from('part_knowledge_base')
         .upsert({
           part_number: item.part_number,
