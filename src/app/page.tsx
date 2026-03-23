@@ -114,7 +114,7 @@ export default function Home() {
           const sheetName = workbook.SheetNames[0];
           const worksheet = workbook.Sheets[sheetName];
           // AOA = array of arrays
-          let csvData = XLSX.utils.sheet_to_csv(worksheet, { header: 1 });
+          let csvData = XLSX.utils.sheet_to_csv(worksheet);
           
           // Limit to 100 rows to prevent excessive token usage
           const rows = csvData.split('\n');
