@@ -5,7 +5,8 @@ import { useState, useEffect } from 'react';
 // 导入 Supabase 客户端，用于与数据库交互
 import { supabase } from '@/lib/supabase';
 // 导入 lucide-react 的图标，用于美化 UI
-import { UploadCloud, X, CheckCircle, ArrowRight, Loader2, KeyRound, AlertTriangle, Database } from 'lucide-react';
+import { UploadCloud, X, CheckCircle, ArrowRight, Loader2, KeyRound, AlertTriangle, Database, FileText, FileUp } from 'lucide-react';
+import * as XLSX from 'xlsx';
 
 // 定义 AI 解析结果的数据结构
 interface ParsedData {
@@ -17,14 +18,17 @@ interface ParsedData {
   };
   items: {
     part_number: string;
+    brand: string;
     quantity: number | null;
     target_price: number | null;
+    currency: string;
   }[];
 }
 
 // 主页面组件
 export default function Home() {
   // --- State 管理 ---
+  const [activeTab, setActiveTab] = useState<'paste' | 'upload'>('paste');
   // 存储用户输入的原始文本
   const [rawText, setRawText] = useState('');
   // 存储 AI 解析后的结构化数据
@@ -61,14 +65,14 @@ export default function Home() {
   };
 
   // 2. 调用后端 API 解析文本
-  const handleParse = async () => {
+  const handleParse = async (textToParse: string) => {
     // 重置状态
     setError(null);
     setSuccessMessage(null);
     setParsedData(null);
 
     // 如果输入为空，则不执行
-    if (!rawText.trim()) {
+    if (!textToParse.trim()) {
       setError("输入内容不能为空。");
       return;
     }
@@ -80,7 +84,7 @@ export default function Home() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ text: rawText }),
+        body: JSON.stringify({ text: textToParse }),
       });
 
       if (!response.ok) {
@@ -99,7 +103,61 @@ export default function Home() {
     }
   };
 
-  // 3. 将数据写入 Supabase 数据库
+  // 3. 文件上传处理
+  const handleFileUpload = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const data = e.target?.result;
+        if (typeof data === 'string' || data instanceof ArrayBuffer) {
+          const workbook = XLSX.read(data, { type: 'binary' });
+          const sheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[sheetName];
+          // AOA = array of arrays
+          let csvData = XLSX.utils.sheet_to_csv(worksheet, { header: 1 });
+          
+          // Limit to 100 rows to prevent excessive token usage
+          const rows = csvData.split('\n');
+          if (rows.length > 100) {
+            csvData = rows.slice(0, 100).join('\n');
+          }
+
+          setRawText(csvData); // Display CSV in text area
+          handleParse(csvData); // Send to backend for parsing
+        }
+      } catch (error) {
+        console.error("Error reading file:", error);
+        setError("文件读取或解析失败，请确保它是有效的 Excel/CSV 文件。");
+      }
+    };
+    reader.onerror = (error) => {
+      console.error("File reading error:", error);
+      setError("读取文件时发生错误。");
+    };
+    reader.readAsArrayBuffer(file);
+  };
+
+  const onDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+  };
+
+  const onDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const files = e.dataTransfer.files;
+    if (files && files.length > 0) {
+      handleFileUpload(files[0]);
+    }
+  };
+
+  const onFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (files && files.length > 0) {
+      handleFileUpload(files[0]);
+    }
+  };
+
+
+  // 4. 将数据写入 Supabase 数据库
   const handleWriteToSupabase = async () => {
     if (!parsedData) return;
 
@@ -203,30 +261,70 @@ export default function Home() {
 
           {/* 左侧：输入区 */}
           <div className="bg-white p-6 rounded-lg shadow-md">
-            <h2 className="text-xl font-semibold mb-4 flex items-center">
-              <UploadCloud className="mr-2 h-6 w-6 text-blue-500" />
-              1. 粘贴询价内容
-            </h2>
-            <textarea
-              value={rawText}
-              onChange={(e) => setRawText(e.target.value)}
-              placeholder="请在此处粘贴客户询价的聊天记录或邮件内容..."
-              className="w-full h-80 p-4 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
-            />
-            <button
-              onClick={handleParse}
-              disabled={isParsing}
-              className="mt-4 w-full bg-blue-600 text-white py-3 rounded-md hover:bg-blue-700 transition duration-300 disabled:bg-blue-300 flex items-center justify-center"
-            >
-              {isParsing ? (
-                <>
-                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                  AI 解析中...
-                </>
-              ) : (
-                '开始解析'
-              )}
-            </button>
+            <div className="flex border-b mb-4">
+              <button
+                onClick={() => setActiveTab('paste')}
+                className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'paste' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
+                <FileText className="mr-2 h-5 w-5" />
+                粘贴文本
+              </button>
+              <button
+                onClick={() => setActiveTab('upload')}
+                className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'upload' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
+                <FileUp className="mr-2 h-5 w-5" />
+                上传BOM
+              </button>
+            </div>
+
+            {activeTab === 'paste' && (
+              <div>
+                <h2 className="text-xl font-semibold mb-4 flex items-center">
+                  <UploadCloud className="mr-2 h-6 w-6 text-blue-500" />
+                  1. 粘贴询价内容
+                </h2>
+                <textarea
+                  value={rawText}
+                  onChange={(e) => setRawText(e.target.value)}
+                  placeholder="请在此处粘贴客户询价的聊天记录或邮件内容..."
+                  className="w-full h-80 p-4 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
+                />
+                <button
+                  onClick={() => handleParse(rawText)}
+                  disabled={isParsing}
+                  className="mt-4 w-full bg-blue-600 text-white py-3 rounded-md hover:bg-blue-700 transition duration-300 disabled:bg-blue-300 flex items-center justify-center"
+                >
+                  {isParsing ? (
+                    <>
+                      <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                      AI 解析中...
+                    </>
+                  ) : (
+                    '开始解析'
+                  )}
+                </button>
+              </div>
+            )}
+
+            {activeTab === 'upload' && (
+                <div>
+                    <h2 className="text-xl font-semibold mb-4 flex items-center">
+                        <UploadCloud className="mr-2 h-6 w-6 text-blue-500" />
+                        1. 上传 BOM (Excel/CSV)
+                    </h2>
+                    <div
+                        onDragOver={onDragOver}
+                        onDrop={onDrop}
+                        onClick={() => document.getElementById('file-input')?.click()}
+                        className="w-full h-80 p-4 border-2 border-dashed border-gray-300 rounded-md flex flex-col items-center justify-center text-gray-500 hover:border-blue-500 hover:text-blue-500 transition cursor-pointer"
+                    >
+                        <input type="file" id="file-input" className="hidden" onChange={onFileChange} accept=".xlsx, .xls, .csv" />
+                        <FileUp size={48} className="mb-4" />
+                        <p className="font-semibold">拖拽文件到此处，或点击上传</p>
+                        <p className="text-sm">支持 Excel (.xlsx, .xls) 和 .csv 文件</p>
+                    </div>
+                     <p className="mt-2 text-xs text-gray-500">* 文件内容会被转换成文本，并自动开始解析。如果行数超过100行，将只截取前100行。</p>
+                </div>
+            )}
           </div>
 
           {/* 右侧：校验与确认区 */}
@@ -267,21 +365,26 @@ export default function Home() {
                 {/* 物料信息表格 */}
                 <div>
                   <h3 className="font-semibold text-lg mb-2">物料明细</h3>
+                  <p className="text-sm text-gray-500 mb-2">录入时间: {new Date().toLocaleString()}</p>
                   <div className="overflow-x-auto border rounded-lg">
                     <table className="min-w-full divide-y divide-gray-200">
                       <thead className="bg-gray-50">
                         <tr>
                           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">物料型号</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">品牌</th>
                           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">数量</th>
                           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">目标价</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">货币</th>
                         </tr>
                       </thead>
                       <tbody className="bg-white divide-y divide-gray-200">
                         {parsedData.items.map((item, index) => (
                           <tr key={index}>
                             <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{item.part_number}</td>
+                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.brand || 'N/A'}</td>
                             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.quantity ?? 'N/A'}</td>
                             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.target_price ?? 'N/A'}</td>
+                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.currency || 'N/A'}</td>
                           </tr>
                         ))}
                       </tbody>

@@ -33,13 +33,15 @@ export async function POST(req: NextRequest) {
         "items": [
           {
             "part_number": "Extract the component part number.",
+            "brand": "Intelligently extract the brand of the material. If not available, return an empty string.",
             "quantity": "Extract the required quantity as a number. If not available, use null.",
-            "target_price": "Extract the target price as a number. If not available, use null."
+            "target_price": "Extract the target price as a number. If not available, use null.",
+            "currency": "Intelligently extract the currency unit of the target price (e.g., USD, RMB, $, ¥). If not explicitly stated, but there is a target price, default to \"USD\"."
           }
         ]
       }
 
-      Example: If a part number has no quantity, the item should be {"part_number": "TXC-ABC-001", "quantity": null, "target_price": null}.
+      Example: If a part number has no quantity, the item should be {"part_number": "TXC-ABC-001", "brand": "TXC", "quantity": null, "target_price": null, "currency": ""}.
       If the input text is "微信上张三询价: 物料 ABC-123, 1000个, 目标价$1.5", your output should be:
       {
         "customerInfo": {
@@ -51,8 +53,10 @@ export async function POST(req: NextRequest) {
         "items": [
           {
             "part_number": "ABC-123",
+            "brand": "",
             "quantity": 1000,
-            "target_price": 1.5
+            "target_price": 1.5,
+            "currency": "USD"
           }
         ]
       }
