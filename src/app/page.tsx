@@ -1,63 +1,320 @@
-import Image from "next/image";
+"use client";
 
+// 导入 React 的核心 Hooks
+import { useState, useEffect } from 'react';
+// 导入 Supabase 客户端，用于与数据库交互
+import { supabase } from '@/lib/supabase';
+// 导入 lucide-react 的图标，用于美化 UI
+import { UploadCloud, X, CheckCircle, ArrowRight, Loader2, KeyRound, AlertTriangle, Database } from 'lucide-react';
+
+// 定义 AI 解析结果的数据结构
+interface ParsedData {
+  customerInfo: {
+    customer_name: string;
+    customer_email: string;
+    country: string;
+    source: string;
+  };
+  items: {
+    part_number: string;
+    quantity: number | null;
+    target_price: number | null;
+  }[];
+}
+
+// 主页面组件
 export default function Home() {
-  return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
+  // --- State 管理 ---
+  // 存储用户输入的原始文本
+  const [rawText, setRawText] = useState('');
+  // 存储 AI 解析后的结构化数据
+  const [parsedData, setParsedData] = useState<ParsedData | null>(null);
+  // 标记 AI 是否正在解析中，用于显示 Loading 状态
+  const [isParsing, setIsParsing] = useState(false);
+  // 标记数据是否正在写入数据库
+  const [isWriting, setIsWriting] = useState(false);
+  // 存储操作过程中发生的错误信息
+  const [error, setError] = useState<string | null>(null);
+  // 存储数据成功写入数据库后的成功信息
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  // 标记用户是否已通过密码验证
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  // 存储用户输入的密码
+  const [password, setPassword] = useState('');
+  // 标记密码是否错误
+  const [passwordError, setPasswordError] = useState(false);
+
+
+  // --- 核心业务逻辑 ---
+
+  // 1. 密码验证逻辑
+  const handlePasswordSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    // 从环境变量中获取预设的密码
+    const correctPassword = process.env.NEXT_PUBLIC_INTERNAL_PASSCODE;
+    if (password === correctPassword) {
+      setIsAuthenticated(true);
+      setPasswordError(false);
+    } else {
+      setPasswordError(true);
+    }
+  };
+
+  // 2. 调用后端 API 解析文本
+  const handleParse = async () => {
+    // 重置状态
+    setError(null);
+    setSuccessMessage(null);
+    setParsedData(null);
+
+    // 如果输入为空，则不执行
+    if (!rawText.trim()) {
+      setError("输入内容不能为空。");
+      return;
+    }
+
+    setIsParsing(true); // 开始解析，进入 Loading 状态
+    try {
+      const response = await fetch('/api/parse', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ text: rawText }),
+      });
+
+      if (!response.ok) {
+        // 如果 API 返回非 2xx 状态码，则抛出错误
+        const errData = await response.json();
+        throw new Error(errData.error || 'AI 解析失败');
+      }
+
+      const data: ParsedData = await response.json();
+      setParsedData(data); // 保存解析成功的数据
+
+    } catch (e: any) {
+      setError(e.message || '发生未知错误');
+    } finally {
+      setIsParsing(false); // 解析结束，退出 Loading 状态
+    }
+  };
+
+  // 3. 将数据写入 Supabase 数据库
+  const handleWriteToSupabase = async () => {
+    if (!parsedData) return;
+
+    setIsWriting(true);
+    setError(null);
+    setSuccessMessage(null);
+
+    try {
+      // --- 数据库事务开始 ---
+
+      // a. 插入客户信息到 'inquiries' 表
+      const { data: inquiryData, error: inquiryError } = await supabase
+        .from('inquiries')
+        .insert({
+          ...parsedData.customerInfo,
+          status: 'pending', // 默认状态
+        })
+        .select('id') // 插入后立即返回新生成的 id
+        .single(); // 我们期望只插入一条记录
+
+      if (inquiryError) throw inquiryError; // 如果插入失败，抛出错误
+      if (!inquiryData) throw new Error("未能获取到询价记录的 ID。");
+
+      const inquiryId = inquiryData.id;
+
+      // b. 准备要插入的物料数据，并关联上一步获取的 inquiry_id
+      const itemsToInsert = parsedData.items.map(item => ({
+        ...item,
+        inquiry_id: inquiryId,
+        status: 'pending', // 默认状态
+      }));
+
+      // c. 批量插入物料信息到 'inquiry_items' 表
+      const { error: itemsError } = await supabase
+        .from('inquiry_items')
+        .insert(itemsToInsert);
+
+      if (itemsError) throw itemsError; // 如果插入失败，抛出错误
+
+      // --- 数据库事务结束 ---
+
+      setSuccessMessage('数据成功写入 Supabase！');
+      // 操作成功后清空页面状态
+      setRawText('');
+      setParsedData(null);
+
+    } catch (e: any) {
+      console.error('Supabase write error:', e);
+      setError(`数据库写入失败: ${e.message}`);
+    } finally {
+      setIsWriting(false);
+    }
+  };
+
+  // --- UI 渲染 ---
+
+  // 密码输入遮罩层
+  if (!isAuthenticated) {
+    return (
+      <div className="flex items-center justify-center h-screen bg-gray-100">
+        <div className="p-8 bg-white rounded-lg shadow-xl w-full max-w-sm text-center">
+          <KeyRound className="mx-auto h-12 w-12 text-gray-400" />
+          <h2 className="mt-4 text-2xl font-bold text-gray-800">内部访问</h2>
+          <p className="mt-2 text-gray-600">请输入访问密码进入工作台</p>
+          <form onSubmit={handlePasswordSubmit} className="mt-6">
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="请输入密码..."
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            {passwordError && (
+              <p className="mt-2 text-sm text-red-600">密码错误，请重试。</p>
+            )}
+            <button
+              type="submit"
+              className="mt-4 w-full bg-blue-600 text-white py-2 rounded-md hover:bg-blue-700 transition duration-300 flex items-center justify-center"
+            >
+              <ArrowRight className="mr-2 h-4 w-4" />
+              进入
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  // 主工作台界面
+  return (
+    <div className="min-h-screen bg-gray-50 text-gray-800">
+      <header className="bg-white shadow-sm">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+          <h1 className="text-2xl font-bold text-gray-900">BOM Data Ingestion Hub</h1>
+          <p className="text-sm text-gray-500">一个用于从非结构化文本中提取询价信息的内部工具</p>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+
+          {/* 左侧：输入区 */}
+          <div className="bg-white p-6 rounded-lg shadow-md">
+            <h2 className="text-xl font-semibold mb-4 flex items-center">
+              <UploadCloud className="mr-2 h-6 w-6 text-blue-500" />
+              1. 粘贴询价内容
+            </h2>
+            <textarea
+              value={rawText}
+              onChange={(e) => setRawText(e.target.value)}
+              placeholder="请在此处粘贴客户询价的聊天记录或邮件内容..."
+              className="w-full h-80 p-4 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
+            />
+            <button
+              onClick={handleParse}
+              disabled={isParsing}
+              className="mt-4 w-full bg-blue-600 text-white py-3 rounded-md hover:bg-blue-700 transition duration-300 disabled:bg-blue-300 flex items-center justify-center"
+            >
+              {isParsing ? (
+                <>
+                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                  AI 解析中...
+                </>
+              ) : (
+                '开始解析'
+              )}
+            </button>
+          </div>
+
+          {/* 右侧：校验与确认区 */}
+          <div className="bg-white p-6 rounded-lg shadow-md">
+            <h2 className="text-xl font-semibold mb-4 flex items-center">
+              <CheckCircle className="mr-2 h-6 w-6 text-green-500" />
+              2. 校验并存入数据库
+            </h2>
+            
+            {/* 状态信息展示 */}
+            {error && (
+              <div className="mb-4 p-3 bg-red-100 border border-red-400 text-red-700 rounded-md flex items-center">
+                <AlertTriangle className="h-5 w-5 mr-2"/>
+                <strong>错误:</strong> {error}
+              </div>
+            )}
+            {successMessage && (
+              <div className="mb-4 p-3 bg-green-100 border border-green-400 text-green-700 rounded-md flex items-center">
+                <CheckCircle className="h-5 w-5 mr-2"/>
+                <strong>成功:</strong> {successMessage}
+              </div>
+            )}
+
+            {/* 解析结果展示 */}
+            {parsedData ? (
+              <div className="space-y-6">
+                {/* 客户信息卡片 */}
+                <div>
+                  <h3 className="font-semibold text-lg mb-2">客户信息</h3>
+                  <div className="bg-gray-100 p-4 rounded-lg">
+                    <p><strong>客户名称:</strong> {parsedData.customerInfo.customer_name || 'N/A'}</p>
+                    <p><strong>邮箱:</strong> {parsedData.customerInfo.customer_email || 'N/A'}</p>
+                    <p><strong>国家:</strong> {parsedData.customerInfo.country || 'N/A'}</p>
+                    <p><strong>来源:</strong> {parsedData.customerInfo.source || 'N/A'}</p>
+                  </div>
+                </div>
+
+                {/* 物料信息表格 */}
+                <div>
+                  <h3 className="font-semibold text-lg mb-2">物料明细</h3>
+                  <div className="overflow-x-auto border rounded-lg">
+                    <table className="min-w-full divide-y divide-gray-200">
+                      <thead className="bg-gray-50">
+                        <tr>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">物料型号</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">数量</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">目标价</th>
+                        </tr>
+                      </thead>
+                      <tbody className="bg-white divide-y divide-gray-200">
+                        {parsedData.items.map((item, index) => (
+                          <tr key={index}>
+                            <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{item.part_number}</td>
+                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.quantity ?? 'N/A'}</td>
+                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.target_price ?? 'N/A'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* 确认写入按钮 */}
+                <button
+                  onClick={handleWriteToSupabase}
+                  disabled={isWriting}
+                  className="w-full bg-green-600 text-white py-3 rounded-md hover:bg-green-700 transition duration-300 disabled:bg-green-300 flex items-center justify-center"
+                >
+                  {isWriting ? (
+                    <>
+                      <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                      写入中...
+                    </>
+                  ) : (
+                    <>
+                      <Database className="mr-2 h-5 w-5" />
+                      确认写入 Supabase
+                    </>
+                  )}
+                </button>
+              </div>
+            ) : (
+              // 等待解析的占位符
+              <div className="text-center text-gray-500 py-16">
+                <p>解析结果将在此处显示</p>
+              </div>
+            )}
+          </div>
         </div>
       </main>
     </div>
