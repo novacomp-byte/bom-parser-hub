@@ -320,8 +320,8 @@ export default function Home() {
           brand: item.brand,
           alternative_part: alternativeInfo.alternative_part,
           alternative_brand: alternativeInfo.alternative_brand,
-          // 核心逻辑修复：增加 notes 字段以存储完整的 AI 建议
-          notes: suggestion,
+          // 将AI建议的完整内容存入 supplier_info 字段
+          supplier_info: suggestion,
           source: 'ai_suggestion',
         }, { onConflict: 'part_number' });
 
