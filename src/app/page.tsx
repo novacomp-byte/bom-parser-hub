@@ -558,20 +558,26 @@ Best regards,
                           </td>
                           <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-500">{item.target_price ?? 'N/A'} {item.currency}</td>
                           <td className="px-4 py-4">
-                            <input 
-                              type="text"
-                              className="w-24 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
-                              value={item.our_quote}
-                              onChange={(e) => handleQuoteChange(index, 'our_quote', e.target.value)}
-                            />
+                            <div className="flex items-center">
+                              <span className="text-gray-500 mr-1">¥</span>
+                              <input 
+                                type="text"
+                                className="w-24 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                value={item.our_quote}
+                                onChange={(e) => handleQuoteChange(index, 'our_quote', e.target.value)}
+                              />
+                            </div>
                           </td>
                           <td className="px-4 py-4">
-                            <input 
-                              type="text"
-                              className="w-24 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
-                              value={item.lead_time}
-                              onChange={(e) => handleQuoteChange(index, 'lead_time', e.target.value)}
-                            />
+                            <div className="flex items-center">
+                              <input 
+                                type="text"
+                                className="w-24 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                value={item.lead_time}
+                                onChange={(e) => handleQuoteChange(index, 'lead_time', e.target.value)}
+                              />
+                              <span className="text-gray-500 ml-1">天</span>
+                            </div>
                           </td>
                           <td className="px-2 py-4 text-center">
                             <input 
