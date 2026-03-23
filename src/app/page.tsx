@@ -373,9 +373,9 @@ Best regards,
         </header>
 
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+          <div className="flex flex-col gap-8">
 
-            {/* 左侧：输入区 */}
+            {/* Section 1: 输入区 */}
             <div className={`bg-white p-6 rounded-lg shadow-md ${showQuotePanel ? 'opacity-50 pointer-events-none' : ''}`}>
                <div className="flex border-b mb-4">
                 <button onClick={() => setActiveTab('paste')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'paste' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
@@ -419,16 +419,15 @@ Best regards,
               )}
             </div>
 
-            {/* 右侧：校验与确认区 */}
-            <div className="bg-white p-6 rounded-lg shadow-md">
-              <h2 className="text-xl font-semibold mb-4 flex items-center">
-                <CheckCircle className="mr-2 h-6 w-6 text-green-500" /> 2. 校验并存入数据库
-              </h2>
-              
-              {error && (<div className="mb-4 p-3 bg-red-100 border border-red-400 text-red-700 rounded-md flex items-center"><AlertTriangle className="h-5 w-5 mr-2"/><strong>错误:</strong> {error}</div>)}
-              {successMessage && (<div className="mb-4 p-3 bg-green-100 border border-green-400 text-green-700 rounded-md flex items-center"><CheckCircle className="h-5 w-5 mr-2"/><strong>成功:</strong> {successMessage}</div>)}
-
-              {parsedData && !showQuotePanel ? (
+            {/* Section 2: 校验与确认区 */}
+            {parsedData && !showQuotePanel && (
+              <div className="bg-white p-6 rounded-lg shadow-md">
+                <h2 className="text-xl font-semibold mb-4 flex items-center">
+                  <CheckCircle className="mr-2 h-6 w-6 text-green-500" /> 2. 校验并存入数据库
+                </h2>
+                
+                {error && (<div className="mb-4 p-3 bg-red-100 border border-red-400 text-red-700 rounded-md flex items-center"><AlertTriangle className="h-5 w-5 mr-2"/><strong>错误:</strong> {error}</div>)}
+                
                 <div className="space-y-6">
                   <div>
                     <h3 className="font-semibold text-lg mb-2">客户信息</h3>
@@ -450,7 +449,7 @@ Best regards,
                     </div>
                     <p className="text-sm text-gray-500 mb-2">录入时间: {new Date().toLocaleString()}</p>
                     <div className="overflow-x-auto border rounded-lg">
-                      <table className="min-w-full divide-y divide-gray-200">
+                      <table className="w-full divide-y divide-gray-200">
                         <thead className="bg-gray-50">
                           <tr>
                             <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">物料型号</th>
@@ -482,7 +481,7 @@ Best regards,
                                   ) : ( item.recommendation )
                                 ) : ( <span className="text-gray-400">暂无推荐</span> )}
                               </td>
-                              <td className="px-6 py-4 whitespace-nowrap text-sm">
+                              <td className="px-6 py-4 text-sm">
                                 <div className="flex items-center justify-between">
                                   { item.ai_recommendation && item.ai_recommendation !== '暂无平替建议' ? (
                                       <span className="text-blue-600 font-semibold">{item.ai_recommendation}</span>
@@ -518,84 +517,90 @@ Best regards,
                     {isWriting ? (<><Loader2 className="mr-2 h-5 w-5 animate-spin" /> 写入中...</>) : (<><Database className="mr-2 h-5 w-5" /> 确认写入 Supabase</>)}
                   </button>
                 </div>
-              ) : !parsedData ? (
-                <div className="text-center text-gray-500 py-16">
-                  <p>解析结果将在此处显示</p>
+              </div>
+            )}
+            
+            {/* 初始状态提示 */}
+            {!parsedData && !isParsing && (
+                <div className="bg-white p-6 rounded-lg shadow-md text-center text-gray-500 py-16">
+                    <p>解析结果将在此处显示</p>
                 </div>
-              ) : null}
+            )}
 
-              {/* Step 3: 报价面板 */}
-              {showQuotePanel && parsedData && (
-                <div className="space-y-6">
-                  <h2 className="text-xl font-semibold mb-4 flex items-center">
-                    <CheckCircle className="mr-2 h-6 w-6 text-green-500" /> 3. 业务核价与生成报价单
-                  </h2>
-                  <div className="overflow-x-auto border rounded-lg">
-                    <table className="min-w-full divide-y divide-gray-200">
-                      <thead className="bg-gray-50">
-                        <tr>
-                          <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">原型号 / AI平替</th>
-                          <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">目标价</th>
-                          <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-32">我方报价</th>
-                          <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-32">交期</th>
-                          <th className="px-2 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">采用平替?</th>
+            {/* Section 3: 报价面板 */}
+            {showQuotePanel && parsedData && (
+              <div className="bg-white p-6 rounded-lg shadow-md space-y-6">
+                <h2 className="text-xl font-semibold mb-4 flex items-center">
+                  <CheckCircle className="mr-2 h-6 w-6 text-green-500" /> 3. 业务核价与生成报价单
+                </h2>
+                
+                {successMessage && (<div className="mb-4 p-3 bg-green-100 border border-green-400 text-green-700 rounded-md flex items-center"><CheckCircle className="h-5 w-5 mr-2"/><strong>成功:</strong> {successMessage}</div>)}
+
+                <div className="overflow-x-auto border rounded-lg">
+                  <table className="w-full divide-y divide-gray-200">
+                    <thead className="bg-gray-50">
+                      <tr>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">原型号 / AI平替</th>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">目标价</th>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">我方报价</th>
+                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">交期</th>
+                        <th className="px-2 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">采用平替?</th>
+                      </tr>
+                    </thead>
+                    <tbody className="bg-white divide-y divide-gray-200">
+                      {quoteItems.map((item, index) => (
+                        <tr key={index}>
+                          <td className="px-4 py-4 whitespace-nowrap text-sm">
+                            <p className="font-medium text-gray-900">{item.part_number}</p>
+                            {(item.ai_recommendation || item.recommendation) && (item.ai_recommendation !== '暂无平替建议' && item.recommendation !== '暂无推荐') &&
+                              <p className="text-xs text-blue-600">{item.ai_recommendation || item.recommendation}</p>
+                            }
+                          </td>
+                          <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-500">{item.target_price ?? 'N/A'} {item.currency}</td>
+                          <td className="px-4 py-4">
+                            <input 
+                              type="text"
+                              className="w-24 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
+                              value={item.our_quote}
+                              onChange={(e) => handleQuoteChange(index, 'our_quote', e.target.value)}
+                            />
+                          </td>
+                          <td className="px-4 py-4">
+                            <input 
+                              type="text"
+                              className="w-24 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
+                              value={item.lead_time}
+                              onChange={(e) => handleQuoteChange(index, 'lead_time', e.target.value)}
+                            />
+                          </td>
+                          <td className="px-2 py-4 text-center">
+                            <input 
+                              type="checkbox"
+                              className="h-5 w-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                              checked={item.use_replacement}
+                              onChange={(e) => handleQuoteChange(index, 'use_replacement', e.target.checked)}
+                              disabled={!extractAlternativeInfo(item.ai_recommendation || item.recommendation || '')}
+                            />
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody className="bg-white divide-y divide-gray-200">
-                        {quoteItems.map((item, index) => (
-                          <tr key={index}>
-                            <td className="px-4 py-4 whitespace-nowrap text-sm">
-                              <p className="font-medium text-gray-900">{item.part_number}</p>
-                              {(item.ai_recommendation || item.recommendation) && (item.ai_recommendation !== '暂无平替建议' && item.recommendation !== '暂无推荐') &&
-                                <p className="text-xs text-blue-600">{item.ai_recommendation || item.recommendation}</p>
-                              }
-                            </td>
-                            <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-500">{item.target_price ?? 'N/A'} {item.currency}</td>
-                            <td className="px-4 py-4">
-                              <input 
-                                type="text"
-                                className="w-full px-2 py-1 border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
-                                value={item.our_quote}
-                                onChange={(e) => handleQuoteChange(index, 'our_quote', e.target.value)}
-                              />
-                            </td>
-                            <td className="px-4 py-4">
-                              <input 
-                                type="text"
-                                className="w-full px-2 py-1 border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
-                                value={item.lead_time}
-                                onChange={(e) => handleQuoteChange(index, 'lead_time', e.target.value)}
-                              />
-                            </td>
-                            <td className="px-2 py-4 text-center">
-                              <input 
-                                type="checkbox"
-                                className="h-5 w-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-                                checked={item.use_replacement}
-                                onChange={(e) => handleQuoteChange(index, 'use_replacement', e.target.checked)}
-                                disabled={!extractAlternativeInfo(item.ai_recommendation || item.recommendation || '')}
-                              />
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="flex space-x-4">
-                    <button onClick={() => window.print()} className="w-full bg-indigo-600 text-white py-3 rounded-md hover:bg-indigo-700 transition duration-300 flex items-center justify-center">
-                      <Printer className="mr-2 h-5 w-5" /> 预览并打印 PDF
-                    </button>
-                    <button onClick={handleCopyEmail} disabled={copySuccess} className="w-full bg-teal-600 text-white py-3 rounded-md hover:bg-teal-700 transition duration-300 flex items-center justify-center disabled:bg-teal-400">
-                      {copySuccess ? <ClipboardCheck className="mr-2 h-5 w-5" /> : <Mail className="mr-2 h-5 w-5" />}
-                      {copySuccess ? '已复制!' : '复制为邮件正文'}
-                    </button>
-                  </div>
-                   <button onClick={() => { setParsedData(null); setShowQuotePanel(false); setSuccessMessage(null); setError(null); }} className="w-full text-sm text-gray-600 hover:text-blue-600 hover:underline mt-4">
-                      + 发起一个新BOM的解析
-                    </button>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-              )}
-            </div>
+                <div className="flex space-x-4">
+                  <button onClick={() => window.print()} className="w-full bg-indigo-600 text-white py-3 rounded-md hover:bg-indigo-700 transition duration-300 flex items-center justify-center">
+                    <Printer className="mr-2 h-5 w-5" /> 预览并打印 PDF
+                  </button>
+                  <button onClick={handleCopyEmail} disabled={copySuccess} className="w-full bg-teal-600 text-white py-3 rounded-md hover:bg-teal-700 transition duration-300 flex items-center justify-center disabled:bg-teal-400">
+                    {copySuccess ? <ClipboardCheck className="mr-2 h-5 w-5" /> : <Mail className="mr-2 h-5 w-5" />}
+                    {copySuccess ? '已复制!' : '复制为邮件正文'}
+                  </button>
+                </div>
+                 <button onClick={() => { setParsedData(null); setShowQuotePanel(false); setSuccessMessage(null); setError(null); }} className="w-full text-sm text-gray-600 hover:text-blue-600 hover:underline mt-4">
+                    + 发起一个新BOM的解析
+                  </button>
+              </div>
+            )}
           </div>
         </main>
       </div>
