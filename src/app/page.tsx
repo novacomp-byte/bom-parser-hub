@@ -318,7 +318,7 @@ export default function Home() {
               .insert({
                   part_number: inventoryPartNumber,
                   brand: inventoryBrand,
-                  stock: inventoryStock ? parseInt(inventoryStock, 10) : null,
+                  actual_stock: inventoryStock ? parseInt(inventoryStock, 10) : null,
                   cost_price: parseFloat(inventoryCostPrice),
               });
 
