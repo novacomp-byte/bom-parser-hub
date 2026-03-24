@@ -664,16 +664,16 @@ Best regards,
                       <thead className="bg-gray-50">
                         <tr>
                           <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">原型号 / AI平替</th>
-                          <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">目标价</th>
-                          <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">我方报价</th>
-                          <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">交期</th>
-                          <th className="px-2 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">采用平替?</th>
+                          <th className="w-24 px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">目标价</th>
+                          <th className="w-32 px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">我方报价</th>
+                          <th className="w-32 px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">交期</th>
+                          <th className="w-24 px-2 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">采用平替?</th>
                         </tr>
                       </thead>
                       <tbody className="bg-white divide-y divide-gray-200">
                         {quoteItems.map((item, index) => (
                           <tr key={index}>
-                            <td className="px-4 py-4 whitespace-nowrap text-sm">
+                            <td className="px-4 py-4 max-w-[300px] lg:max-w-md whitespace-normal break-words text-sm">
                               <p className="font-medium text-gray-900">{item.part_number}</p>
                               {isCheckingInventory ? (
                                 <p className="text-xs text-gray-400">库存查询中...</p>
@@ -686,30 +686,30 @@ Best regards,
                                 <p className="text-xs text-blue-600">{item.ai_recommendation || item.recommendation}</p>
                               }
                             </td>
-                            <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-500">{item.target_price ?? 'N/A'} {item.currency}</td>
-                            <td className="px-4 py-4">
+                            <td className="w-24 px-4 py-4 whitespace-nowrap text-sm text-gray-500">{item.target_price ?? 'N/A'} {item.currency}</td>
+                            <td className="w-32 px-4 py-4">
                               <div className="flex items-center">
                                 <span className="text-gray-500 mr-1">¥</span>
                                 <input 
                                   type="text"
-                                  className="w-24 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                  className="w-20 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
                                   value={item.our_quote}
                                   onChange={(e) => handleQuoteChange(index, 'our_quote', e.target.value)}
                                 />
                               </div>
                             </td>
-                            <td className="px-4 py-4">
+                            <td className="w-32 px-4 py-4">
                               <div className="flex items-center">
                                 <input 
                                   type="text"
-                                  className="w-24 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                  className="w-20 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
                                   value={item.lead_time}
                                   onChange={(e) => handleQuoteChange(index, 'lead_time', e.target.value)}
                                 />
                                 <span className="text-gray-500 ml-1">天</span>
                               </div>
                             </td>
-                            <td className="px-2 py-4 text-center">
+                            <td className="w-24 px-2 py-4 text-center">
                               <input 
                                 type="checkbox"
                                 className="h-5 w-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
