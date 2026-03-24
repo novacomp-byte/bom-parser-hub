@@ -55,7 +55,7 @@ interface ParsedData {
 // 主页面组件
 export default function Home() {
   // --- State 管理 ---
-  const [activeTab, setActiveTab] = useState<'paste' | 'upload'>('paste');
+  const [activeDemandTab, setActiveDemandTab] = useState<'text' | 'upload'>('text');
   const [rawText, setRawText] = useState('');
   const [parsedData, setParsedData] = useState<ParsedData | null>(null);
   const [isParsing, setIsParsing] = useState(false);
@@ -179,34 +179,36 @@ export default function Home() {
     }
   };
 
-  // 3. 文件上传处理 (左侧BOM解析)
-  const handleFileUpload = (file: File) => {
+  // 3. 开发BOM文件读取逻辑
+  const handleBOMFileUpload = (file: File) => {
     const reader = new FileReader();
     reader.onload = (e) => {
       try {
         const data = e.target?.result;
-        if (typeof data === 'string' || data instanceof ArrayBuffer) {
-          const workbook = XLSX.read(data, { type: 'binary' });
-          const sheetName = workbook.SheetNames[0];
-          const worksheet = workbook.Sheets[sheetName];
-          let csvData = XLSX.utils.sheet_to_csv(worksheet);
-          
-          const rows = csvData.split('\n');
-          if (rows.length > 100) {
-            csvData = rows.slice(0, 100).join('\n');
-          }
-
-          setRawText(csvData);
-          handleParse(csvData);
+        if (!data) {
+          throw new Error("无法读取文件数据。");
         }
-      } catch (error) {
+        const workbook = XLSX.read(data, { type: 'array' });
+        const sheetName = workbook.SheetNames[0];
+        const worksheet = workbook.Sheets[sheetName];
+        let csvString = XLSX.utils.sheet_to_csv(worksheet);
+
+        // 防爆破截断：截取前 100 行
+        const rows = csvString.split('\n');
+        if (rows.length > 100) {
+          csvString = rows.slice(0, 100).join('\n');
+        }
+
+        // 复用现有的解析逻辑
+        handleParse(csvString);
+      } catch (error: any) {
         console.error("Error reading file:", error);
-        setError("文件读取或解析失败，请确保它是有效的 Excel/CSV 文件。");
+        setError(`文件读取或解析失败: ${error.message}`);
       }
     };
     reader.onerror = (error) => {
       console.error("File reading error:", error);
-      setError("读取文件时发生错误。");
+      setError("读取文件时发生未知错误。");
     };
     reader.readAsArrayBuffer(file);
   };
@@ -215,11 +217,15 @@ export default function Home() {
   const onDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     const files = e.dataTransfer.files;
-    if (files && files.length > 0) handleFileUpload(files[0]);
+    if (files && files.length > 0) {
+      handleBOMFileUpload(files[0]);
+    }
   };
   const onFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (files && files.length > 0) handleFileUpload(files[0]);
+    if (files && files.length > 0) {
+      handleBOMFileUpload(files[0]);
+    }
   };
 
   // 4. 将询价数据写入 Supabase
@@ -660,15 +666,15 @@ Best regards,
                   ☁️ 1. 客户询价解析 (Demand)
                 </h2>
                  <div className="flex border-b mb-4">
-                  <button onClick={() => setActiveTab('paste')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'paste' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
+                  <button onClick={() => setActiveDemandTab('text')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeDemandTab === 'text' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
                     <FileText className="mr-2 h-5 w-5" /> 粘贴文本
                   </button>
-                  <button onClick={() => setActiveTab('upload')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'upload' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
+                  <button onClick={() => setActiveDemandTab('upload')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeDemandTab === 'upload' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
                     <FileUp className="mr-2 h-5 w-5" /> 上传BOM
                   </button>
                 </div>
 
-                {activeTab === 'paste' && (
+                {activeDemandTab === 'text' && (
                   <div>
                     <textarea
                       value={rawText}
@@ -682,15 +688,22 @@ Best regards,
                   </div>
                 )}
 
-                {activeTab === 'upload' && (
+                {activeDemandTab === 'upload' && (
                     <div>
+                      {isParsing ? (
+                        <div className="w-full h-80 p-4 border-2 border-dashed border-gray-300 rounded-md flex flex-col items-center justify-center text-blue-600 bg-gray-50">
+                          <Loader2 size={48} className="mb-4 animate-spin" />
+                          <p className="font-semibold text-lg">🚀 正在呼叫 Qwen3.5-Plus 批量解析 BOM...</p>
+                        </div>
+                      ) : (
                         <div onDragOver={onDragOver} onDrop={onDrop} onClick={() => document.getElementById('file-input')?.click()} className="w-full h-80 p-4 border-2 border-dashed border-gray-300 rounded-md flex flex-col items-center justify-center text-gray-500 hover:border-blue-500 hover:text-blue-500 transition cursor-pointer">
                             <input type="file" id="file-input" className="hidden" onChange={onFileChange} accept=".xlsx, .xls, .csv" />
                             <FileUp size={48} className="mb-4" />
-                            <p className="font-semibold">拖拽文件到此处，或点击上传</p>
-                            <p className="text-sm">支持 Excel (.xlsx, .xls) 和 .csv 文件</p>
+                            <p className="font-semibold">拖拽 BOM 文件到此处，或点击上传</p>
+                            <p className="text-sm">(支持 Excel/CSV)</p>
                         </div>
-                         <p className="mt-2 text-xs text-gray-500">* 文件内容会被转换成文本，并自动开始解析。如果行数超过100行，将只截取前100行。</p>
+                      )}
+                      <p className="mt-2 text-xs text-gray-500">* 文件内容会被转换成文本，并自动开始解析。如果行数超过100行，将只截取前100行。</p>
                     </div>
                 )}
               </div>

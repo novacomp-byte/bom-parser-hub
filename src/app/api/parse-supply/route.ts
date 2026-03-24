@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
     `;
 
     const response = await openai.chat.completions.create({
-      model: 'qwen-plus',
+      model: 'qwen3.5-plus',
       messages: [
         {
           role: 'system',

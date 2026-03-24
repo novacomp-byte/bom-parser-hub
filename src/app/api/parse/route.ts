@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
 
     // 【修复点2：将模型指定为阿里云的高性价比模型 qwen-plus】
     const response = await openai.chat.completions.create({
-      model: 'qwen-plus', 
+      model: 'qwen3.5-plus', 
       messages: [
         {
           role: 'system',
