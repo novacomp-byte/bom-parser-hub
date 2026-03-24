@@ -8,6 +8,21 @@ import { supabase } from '@/lib/supabase';
 import { UploadCloud, X, CheckCircle, ArrowRight, Loader2, KeyRound, AlertTriangle, Database, FileText, FileUp, Sparkles, ExternalLink, Save, Printer, Mail, ClipboardCheck, MessageSquare, Upload, Edit } from 'lucide-react';
 import * as XLSX from 'xlsx';
 
+// 时间格式化工具
+const formatBeijingTime = (utcString: string | null) => {
+  if (!utcString) return '-';
+  return new Date(utcString).toLocaleString('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false
+  });
+};
+
 // 定义物料行的数据结构
 interface BomItem {
   part_number: string;
@@ -53,6 +68,7 @@ export default function Home() {
   const [isFetchingRecommendations, setIsFetchingRecommendations] = useState(false);
   const [savingToKnowledgeBase, setSavingToKnowledgeBase] = useState<Record<number, boolean>>({});
   const [savedRows, setSavedRows] = useState<Set<number>>(new Set());
+  const [inquiryCreatedAt, setInquiryCreatedAt] = useState<string | null>(null);
 
   // --- 报价功能 State ---
   const [showQuotePanel, setShowQuotePanel] = useState(false);
@@ -133,6 +149,7 @@ export default function Home() {
     setShowQuotePanel(false); 
     setQuoteItems([]); 
     setSavedRows(new Set()); 
+    setInquiryCreatedAt(null); 
 
     if (!textToParse.trim()) {
       setError("输入内容不能为空。");
@@ -217,11 +234,13 @@ export default function Home() {
         .schema('erp_private')
         .from('inquiries')
         .insert({ ...parsedData.customerInfo, status: 'pending' })
-        .select('id')
+        .select('id, created_at')
         .single();
 
       if (inquiryError) throw inquiryError;
       if (!inquiryData) throw new Error("未能获取到询价记录的 ID。");
+
+      setInquiryCreatedAt(inquiryData.created_at);
 
       const inquiryId = inquiryData.id;
       const itemsToInsert = parsedData.items.map(item => ({
@@ -864,7 +883,7 @@ Best regards,
                           📚 查看公司知识库
                         </a>
                       </div>
-                      <p className="text-sm text-gray-500 mb-2">录入时间: {new Date().toLocaleString()}</p>
+                      <p className="text-sm text-gray-500 mb-2">录入时间: {formatBeijingTime(inquiryCreatedAt)}</p>
                       <div className="overflow-x-auto border rounded-lg">
                         <table className="w-full divide-y divide-gray-200">
                           <thead className="bg-gray-50">
