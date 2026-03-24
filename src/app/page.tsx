@@ -164,9 +164,9 @@ export default function Home() {
           const worksheet = workbook.Sheets[sheetName];
           let csvData = XLSX.utils.sheet_to_csv(worksheet);
           
-          const rows = csvData.split('\n');
+          const rows = csvData.split('\\n');
           if (rows.length > 100) {
-            csvData = rows.slice(0, 100).join('\n');
+            csvData = rows.slice(0, 100).join('\\n');
           }
 
           setRawText(csvData);
@@ -288,7 +288,7 @@ export default function Home() {
   const extractAlternativeInfo = (aiSuggestion: string): { alternative_part: string; alternative_brand: string } | null => {
     if (!aiSuggestion || aiSuggestion.includes('暂无')) return null;
     // 修复点：优化正则表达式以匹配 "平替型号：SY8303ABC (Silergy)" 这种格式
-    const match = aiSuggestion.match(/(?:平替型号|推荐平替|Alternative)[：:]\s*([^\s(]+)\s*\(([^)]+)\)/);
+    const match = aiSuggestion.match(/(?:平替型号|推荐平替|Alternative)[：:]\\s*([^\\s(]+)\\s*\\(([^)]+)\\)/);
     if (match && match[1] && match[2]) {
       return {
         alternative_part: match[1].trim(),
@@ -389,7 +389,7 @@ export default function Home() {
     const quoteBody = quoteItems.map(item => {
       const partNumber = item.use_replacement ? extractAlternativeInfo(item.ai_recommendation || item.recommendation || '')?.alternative_part || item.part_number : item.part_number;
       return `${partNumber} | ${item.our_quote} ${item.currency} | ${item.lead_time}`;
-    }).join('\n');
+    }).join('\\n');
 
     const emailText = `
 Hi ${parsedData.customerInfo.customer_name || 'Team'},
@@ -410,6 +410,15 @@ Best regards,
       setCopySuccess(true);
       setTimeout(() => setCopySuccess(false), 2000);
     });
+  };
+
+  // 11. 计算总金额
+  const calculateTotal = () => {
+    return quoteItems.reduce((acc, item) => {
+      const unitPrice = parseFloat(item.our_quote) || 0;
+      const quantity = item.quantity || 0;
+      return acc + (unitPrice * quantity);
+    }, 0).toFixed(2);
   };
 
   // --- UI 渲染 ---
@@ -448,14 +457,14 @@ Best regards,
   return (
     <>
       <div className="min-h-screen bg-gray-50 text-gray-800 print:hidden">
-        <header className="bg-white shadow-sm">
+        <header className="bg-white shadow-sm print:hidden">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col items-center justify-center text-center">
             <h1 className="text-2xl font-bold text-gray-900">智能 BOM 报价工作台</h1>
             <p className="text-sm text-gray-500">一个用于从非结构化文本中提取询价信息的内部工具</p>
           </div>
         </header>
 
-        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 print:hidden">
           <div className="space-y-8">
 
             {/* --- Top Section: Left-Right Columns --- */}
@@ -464,10 +473,10 @@ Best regards,
               {/* Col 1: BOM Input */}
               <div className={`bg-white p-6 rounded-lg shadow-md`}>
                  <div className="flex border-b mb-4">
-                  <button onClick={() => setActiveTab('paste')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'paste' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
+                  <button onClick={() => setActiveTab('paste')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'paste' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>\
                     <FileText className="mr-2 h-5 w-5" /> 粘贴文本
                   </button>
-                  <button onClick={() => setActiveTab('upload')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'upload' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
+                  <button onClick={() => setActiveTab('upload')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'upload' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>\
                     <FileUp className="mr-2 h-5 w-5" /> 上传BOM
                   </button>
                 </div>
@@ -545,7 +554,7 @@ Best regards,
             <div className="col-span-full space-y-8">
               {/* Section 2: 校验与确认区 */}
               {parsedData && !showQuotePanel && (
-                <div className="bg-white p-6 rounded-lg shadow-md">
+                <div className="bg-white p-6 rounded-lg shadow-md print:hidden">
                   <h2 className="text-xl font-semibold mb-4 flex items-center">
                     <CheckCircle className="mr-2 h-6 w-6 text-green-500" /> 2. 校验并存入数据库
                   </h2>
@@ -645,14 +654,14 @@ Best regards,
               
               {/* 初始状态提示 */}
               {!parsedData && !isParsing && (
-                  <div className="bg-white p-6 rounded-lg shadow-md text-center text-gray-500 py-16">
+                  <div className="bg-white p-6 rounded-lg shadow-md text-center text-gray-500 py-16 print:hidden">
                       <p>解析结果将在此处显示</p>
                   </div>
               )}
 
               {/* Section 3: 报价面板 */}
               {showQuotePanel && parsedData && (
-                <div className="bg-white p-6 rounded-lg shadow-md space-y-6">
+                <div className="bg-white p-6 rounded-lg shadow-md space-y-6 print:hidden">
                   <h2 className="text-xl font-semibold mb-4 flex items-center">
                     <CheckCircle className="mr-2 h-6 w-6 text-green-500" /> 3. 业务核价与生成报价单
                   </h2>
@@ -743,77 +752,91 @@ Best regards,
         </main>
       </div>
       
-      {/* 打印模板 */}
-      <div id="quote-print-template" className="hidden print:block text-black p-10">
-        <header className="flex justify-between items-center pb-8 border-b-2 border-gray-200">
+      {/* --- 专属打印区 (核心) --- */}
+      <div className="hidden print:block w-full bg-white text-black p-8">
+        {/* 页眉 */}
+        <div className="flex justify-between items-start pb-4 border-b-2 border-black">
           <div>
-            {/* 在 src/public/ 下放置一个 logo.png 文件 */}
-            <img src="/logo.png" alt="Company Logo" className="h-12" onError={(e) => { e.currentTarget.style.display = 'none'; e.currentTarget.parentElement!.innerHTML += '<h1 class="text-3xl font-bold text-gray-800">Your Company</h1>' }}/>
+            <h1 className="text-2xl font-bold">芯达电子科技有限公司</h1>
+            <p className="text-sm">Xinda Electronics Technology Co., Ltd.</p>
           </div>
           <div className="text-right">
-            <h2 className="text-3xl font-bold text-gray-800">QUOTATION</h2>
-            <p className="text-gray-500">Date: {new Date().toLocaleDateString()}</p>
+            <h2 className="text-4xl font-bold">QUOTATION</h2>
+            <p className="text-lg font-semibold">报价单</p>
           </div>
-        </header>
+        </div>
 
-        <section className="mt-8">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="text-gray-600">
-              <p className="font-bold text-gray-800">TO:</p>
-              <p>{parsedData?.customerInfo.customer_name || 'Valued Customer'}</p>
-              <p>{parsedData?.customerInfo.customer_email}</p>
-              <p>{parsedData?.customerInfo.country}</p>
-            </div>
+        {/* 单据与客户信息 */}
+        <div className="flex justify-between items-center mt-6">
+          <div className="text-sm">
+            <p><strong>To:</strong> {parsedData?.customerInfo.customer_name || 'N/A'}</p>
           </div>
-        </section>
+          <div className="text-sm text-right">
+            <p><strong>报价单号 (Quote #):</strong> QTE-{new Date().toISOString().slice(0,10).replace(/-/g,"")}</p>
+            <p><strong>报价日期 (Date):</strong> {new Date().toLocaleDateString('zh-CN')}</p>
+          </div>
+        </div>
 
-        <section className="mt-8">
-          <table className="w-full">
-            <thead className="bg-gray-100">
-              <tr>
-                <th className="p-3 text-left font-semibold text-sm">Part Number</th>
-                <th className="p-3 text-left font-semibold text-sm">Brand</th>
-                <th className="p-3 text-right font-semibold text-sm">Quantity</th>
-                <th className="p-3 text-right font-semibold text-sm">Unit Price</th>
-                <th className="p-3 text-right font-semibold text-sm">Lead Time</th>
-                <th className="p-3 text-right font-semibold text-sm">Total</th>
+        {/* 物料表格 */}
+        <div className="mt-8">
+          <table className="w-full border-collapse border border-gray-400">
+            <thead>
+              <tr className="bg-gray-100">
+                <th className="border border-gray-300 px-2 py-2 text-sm font-semibold">序号</th>
+                <th className="border border-gray-300 px-4 py-2 text-sm font-semibold text-left">型号 (Part Number)</th>
+                <th className="border border-gray-300 px-4 py-2 text-sm font-semibold text-left">品牌 (Brand)</th>
+                <th className="border border-gray-300 px-2 py-2 text-sm font-semibold">数量 (Qty)</th>
+                <th className="border border-gray-300 px-4 py-2 text-sm font-semibold">单价 (Unit Price/RMB)</th>
+                <th className="border border-gray-300 px-4 py-2 text-sm font-semibold">交期 (Lead Time)</th>
+                <th className="border border-gray-300 px-4 py-2 text-sm font-semibold">金额小计 (Amount)</th>
               </tr>
             </thead>
             <tbody>
-              {quoteItems.filter(item => item.our_quote && parseFloat(item.our_quote) > 0).map((item, index) => {
-                const finalPart = item.use_replacement ? extractAlternativeInfo(item.ai_recommendation || item.recommendation || '') : null;
-                const unitPrice = parseFloat(item.our_quote);
-                const total = (item.quantity ?? 0) * unitPrice;
+              {quoteItems.map((item, index) => {
+                const useAlt = item.use_replacement && (item.ai_recommendation || item.recommendation);
+                const altInfo = useAlt ? extractAlternativeInfo(item.ai_recommendation! || item.recommendation!) : null;
+                const partNumber = altInfo ? `${altInfo.alternative_part} *` : item.part_number;
+                const brand = altInfo ? altInfo.alternative_brand : item.brand;
+                const unitPrice = parseFloat(item.our_quote) || 0;
+                const subtotal = (item.quantity || 0) * unitPrice;
+
                 return (
-                  <tr key={index} className="border-b">
-                    <td className="p-3">{finalPart?.alternative_part || item.part_number}</td>
-                    <td className="p-3 text-gray-600">{finalPart?.alternative_brand || item.brand}</td>
-                    <td className="p-3 text-right text-gray-600">{item.quantity}</td>
-                    <td className="p-3 text-right">{unitPrice.toFixed(2)} {item.currency}</td>
-                    <td className="p-3 text-right text-gray-600">{item.lead_time}</td>
-                    <td className="p-3 text-right font-semibold">{total.toFixed(2)} {item.currency}</td>
+                  <tr key={index}>
+                    <td className="border border-gray-300 px-2 py-2 text-center text-sm">{index + 1}</td>
+                    <td className="border border-gray-300 px-4 py-2 text-sm font-mono">{partNumber}</td>
+                    <td className="border border-gray-300 px-4 py-2 text-sm font-mono">{brand}</td>
+                    <td className="border border-gray-300 px-2 py-2 text-center text-sm">{item.quantity}</td>
+                    <td className="border border-gray-300 px-4 py-2 text-right text-sm">{unitPrice.toFixed(2)}</td>
+                    <td className="border border-gray-300 px-4 py-2 text-center text-sm">{item.lead_time}</td>
+                    <td className="border border-gray-300 px-4 py-2 text-right text-sm font-medium">{subtotal.toFixed(2)}</td>
                   </tr>
-                )
+                );
               })}
             </tbody>
           </table>
-        </section>
+        </div>
 
-        <section className="mt-8 text-right">
-            <p className="text-gray-600 font-semibold">Total Amount:</p>
-            <p className="text-2xl font-bold text-gray-800">
-              {quoteItems.reduce((acc, item) => {
-                const unitPrice = parseFloat(item.our_quote) || 0;
-                const total = (item.quantity ?? 0) * unitPrice;
-                return acc + total;
-              }, 0).toFixed(2)} {quoteItems[0]?.currency}
-            </p>
-        </section>
+        {/* 汇总与条款 */}
+        <div className="flex justify-between items-start mt-8">
+          <div className="text-xs text-gray-700 space-y-1">
+            <p className="font-semibold">备注 (Terms):</p>
+            <p>1. 本报价有效期为 30 天。</p>
+            <p>2. 保证原厂原装正品。</p>
+            <p className="text-gray-500">* 表示为推荐的平替型号。</p>
+          </div>
+          <div className="text-right">
+            <p className="text-sm font-semibold">总金额 (Total Amount):</p>
+            <p className="text-2xl font-bold">RMB {calculateTotal()}</p>
+          </div>
+        </div>
 
-        <footer className="mt-16 pt-8 border-t-2 text-center text-gray-500 text-sm">
-          <p>Thank you for your business!</p>
-          <p>Your Company Name | your.email@example.com | +1 234 567 890</p>
-        </footer>
+        {/* 签名区 */}
+        <div className="mt-24 flex justify-end">
+          <div className="w-64 text-center">
+            <div className="border-b-2 border-black pb-1"></div>
+            <p className="mt-2 text-sm font-semibold">Authorized Signature (授权签字)</p>
+          </div>
+        </div>
       </div>
     </>
   );
