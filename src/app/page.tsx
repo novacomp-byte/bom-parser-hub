@@ -69,6 +69,9 @@ export default function Home() {
   const [isUploadingExcel, setIsUploadingExcel] = useState(false);
   const [excelUploadError, setExcelUploadError] = useState<string | null>(null);
   const [excelUploadSuccess, setExcelUploadSuccess] = useState<string | null>(null);
+  const [isParsingSupply, setIsParsingSupply] = useState(false);
+  const [supplyParseSuccess, setSupplyParseSuccess] = useState<string | null>(null);
+  const [supplyParseError, setSupplyParseError] = useState<string | null>(null);
 
   // --- 手动单条录入 State (原快速入库) ---
   const [inventoryPartNumber, setInventoryPartNumber] = useState('');
@@ -78,7 +81,6 @@ export default function Home() {
   const [isSavingInventory, setIsSavingInventory] = useState(false);
   const [inventorySuccess, setInventorySuccess] = useState<string | null>(null);
   const [inventoryError, setInventoryError] = useState<string | null>(null);
-
 
   // --- 核心业务逻辑 ---
 
@@ -294,7 +296,6 @@ export default function Home() {
   // 6. 解析AI建议的辅助函数
   const extractAlternativeInfo = (aiSuggestion: string): { alternative_part: string; alternative_brand: string } | null => {
     if (!aiSuggestion || aiSuggestion.includes('暂无')) return null;
-    // 修复点：优化正则表达式以匹配 "平替型号：SY8303ABC (Silergy)" 这种格式
     const match = aiSuggestion.match(/(?:平替型号|推荐平替|Alternative)[：:]\s*([^\s(]+)\s*\(([^)]+)\)/);
     if (match && match[1] && match[2]) {
       return {
@@ -327,7 +328,6 @@ export default function Home() {
           brand: item.brand,
           alternative_part: alternativeInfo.alternative_part,
           alternative_brand: alternativeInfo.alternative_brand,
-          // 将AI建议的完整内容存入 supplier_info 字段
           supplier_info: suggestion,
           source: 'ai_suggestion',
         }, { onConflict: 'part_number' });
@@ -342,7 +342,7 @@ export default function Home() {
     }
   };
 
-  // 8. 手动单条录入库存逻辑 (原快速入库)
+  // 8. 手动单条录入库存逻辑
   const handleInventorySubmit = async (e: React.FormEvent) => {
       e.preventDefault();
       setInventoryError(null);
@@ -428,7 +428,7 @@ Best regards,
     }, 0).toFixed(2);
   };
   
-  // 12. [新增] Excel 库存上传逻辑
+  // 12. Excel 库存上传逻辑
   const handleInventoryExcelUpload = (file: File) => {
     setExcelUploadError(null);
     setExcelUploadSuccess(null);
@@ -447,7 +447,6 @@ Best regards,
           throw new Error("Excel 文件为空或格式不正确。");
         }
 
-        // 映射列名 (中文 -> 数据库字段)
         const columnMapping: { [key: string]: string } = {
           '型号': 'part_number',
           '品牌': 'brand',
@@ -469,12 +468,11 @@ Best regards,
               }
             }
           }
-          // 关键字段校验
           if (!partNumber) {
-            return null; // 如果没有型号，则此行无效
+            return null;
           }
           return newRow;
-        }).filter(item => item && item.part_number); // 过滤掉无效行
+        }).filter(item => item && item.part_number);
 
         if (dataToUpsert.length === 0) {
           throw new Error("未在文件中找到有效的‘型号’列，或所有行都缺少型号。");
@@ -505,6 +503,52 @@ Best regards,
     reader.readAsArrayBuffer(file);
   };
 
+  // 13. [新增] AI 供应商报价解析与入库
+  const handleAiSupplyParse = async () => {
+    if (!inventoryAiText.trim()) {
+      setSupplyParseError("粘贴内容不能为空。");
+      return;
+    }
+    setSupplyParseError(null);
+    setSupplyParseSuccess(null);
+    setIsParsingSupply(true);
+
+    try {
+      const response = await fetch('/api/parse-supply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: inventoryAiText }),
+      });
+
+      if (!response.ok) {
+        const errData = await response.json();
+        throw new Error(errData.error || 'AI 解析失败');
+      }
+
+      const data = await response.json();
+      if (!data.items || data.items.length === 0) {
+        throw new Error("AI 未能解析出有效物料。");
+      }
+
+      const { error: upsertError } = await supabase
+        .schema('erp_private')
+        .from('internal_inventory')
+        .upsert(data.items, { onConflict: 'part_number' });
+
+      if (upsertError) {
+        throw upsertError;
+      }
+
+      setSupplyParseSuccess(`✅ 解析并入库成功！共处理 ${data.items.length} 条记录。`);
+      setInventoryAiText('');
+      setTimeout(() => setSupplyParseSuccess(null), 4000);
+
+    } catch (err: any) {
+      setSupplyParseError(`处理失败: ${err.message}`);
+    } finally {
+      setIsParsingSupply(false);
+    }
+  };
 
   // --- UI 渲染 ---
 
@@ -552,23 +596,23 @@ Best regards,
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 print:hidden">
           <div className="space-y-8">
 
-            {/* --- Top Section: Left-Right Columns --- */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
               
-              {/* Col 1: BOM Input */}
               <div className={`bg-white p-6 rounded-lg shadow-md`}>
+                <h2 className="text-xl font-semibold mb-4 flex items-center">
+                  ☁️ 1. 客户询价解析 (Demand)
+                </h2>
                  <div className="flex border-b mb-4">
-                  <button onClick={() => setActiveTab('paste')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'paste' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>                    <FileText className="mr-2 h-5 w-5" /> 粘贴文本
+                  <button onClick={() => setActiveTab('paste')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'paste' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
+                    <FileText className="mr-2 h-5 w-5" /> 粘贴文本
                   </button>
-                  <button onClick={() => setActiveTab('upload')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'upload' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>                    <FileUp className="mr-2 h-5 w-5" /> 上传BOM
+                  <button onClick={() => setActiveTab('upload')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'upload' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
+                    <FileUp className="mr-2 h-5 w-5" /> 上传BOM
                   </button>
                 </div>
 
                 {activeTab === 'paste' && (
                   <div>
-                    <h2 className="text-xl font-semibold mb-4 flex items-center">
-                      <UploadCloud className="mr-2 h-6 w-6 text-blue-500" /> 1. 粘贴询价内容
-                    </h2>
                     <textarea
                       value={rawText}
                       onChange={(e) => setRawText(e.target.value)}
@@ -583,9 +627,6 @@ Best regards,
 
                 {activeTab === 'upload' && (
                     <div>
-                        <h2 className="text-xl font-semibold mb-4 flex items-center">
-                            <UploadCloud className="mr-2 h-6 w-6 text-blue-500" /> 1. 上传 BOM (Excel/CSV)
-                        </h2>
                         <div onDragOver={onDragOver} onDrop={onDrop} onClick={() => document.getElementById('file-input')?.click()} className="w-full h-80 p-4 border-2 border-dashed border-gray-300 rounded-md flex flex-col items-center justify-center text-gray-500 hover:border-blue-500 hover:text-blue-500 transition cursor-pointer">
                             <input type="file" id="file-input" className="hidden" onChange={onFileChange} accept=".xlsx, .xls, .csv" />
                             <FileUp size={48} className="mb-4" />
@@ -597,8 +638,10 @@ Best regards,
                 )}
               </div>
 
-              {/* Col 2: REFACTORED Quick Inventory Entry */}
                <div className="bg-white p-6 rounded-lg shadow-md">
+                <h2 className="text-xl font-semibold mb-4 flex items-center">
+                  🏭 快速入库/更新底价 (Supply)
+                </h2>
                  <div className="flex border-b mb-4">
                     <button onClick={() => setInventoryTab('ai')} className={`flex items-center px-4 py-2 font-semibold transition-colors duration-200 ${inventoryTab === 'ai' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
                         <MessageSquare className="mr-2 h-5 w-5" /> 粘贴报价
@@ -611,10 +654,8 @@ Best regards,
                     </button>
                  </div>
                  
-                {/* Tab 1: AI 文本解析 */}
                 {inventoryTab === 'ai' && (
                     <div className="space-y-4">
-                         <h3 className="text-lg font-semibold text-gray-800">AI 文本解析入库</h3>
                          <textarea
                             value={inventoryAiText}
                             onChange={(e) => setInventoryAiText(e.target.value)}
@@ -622,19 +663,20 @@ Best regards,
                             className="w-full h-48 p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
                         />
                         <button 
-                            onClick={() => console.log('待接通 AI')} 
-                            className="w-full bg-green-600 text-white py-2.5 rounded-md hover:bg-green-700 transition duration-300 flex items-center justify-center"
+                            onClick={handleAiSupplyParse} 
+                            disabled={isParsingSupply}
+                            className="w-full bg-green-600 text-white py-2.5 rounded-md hover:bg-green-700 transition duration-300 flex items-center justify-center disabled:bg-green-300"
                         >
-                            <Sparkles className="mr-2 h-5 w-5" /> AI 解析并入库
+                            {isParsingSupply ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <Sparkles className="mr-2 h-5 w-5" />} 
+                            AI 解析并入库
                         </button>
-                        <p className="text-xs text-gray-500 text-center">提示：此功能待上线，点击按钮目前只会在控制台输出信息。</p>
+                        {supplyParseError && (<p className="text-sm text-red-600">{supplyParseError}</p>)}
+                        {supplyParseSuccess && (<p className="text-sm text-green-600">{supplyParseSuccess}</p>)}
                     </div>
                 )}
 
-                {/* Tab 2: Excel 批量上传 */}
                 {inventoryTab === 'excel' && (
                     <div className="space-y-4">
-                        <h3 className="text-lg font-semibold text-gray-800">上传库存表 (Excel/CSV)</h3>
                         <div 
                             onClick={() => document.getElementById('inventory-file-input')?.click()} 
                             className="w-full h-48 p-4 border-2 border-dashed border-gray-300 rounded-md flex flex-col items-center justify-center text-gray-500 hover:border-blue-500 hover:text-blue-500 transition cursor-pointer"
@@ -664,10 +706,8 @@ Best regards,
                     </div>
                 )}
 
-                {/* Tab 3: 手动单条 */}
                 {inventoryTab === 'manual' && (
                     <div>
-                        <h3 className="text-lg font-semibold text-gray-800 mb-4">手动单条快捷入库</h3>
                         <form onSubmit={handleInventorySubmit} className="space-y-4">
                             <div>
                                 <label htmlFor="part-number" className="block text-sm font-medium text-gray-700">型号 (Part Number)</label>
@@ -803,14 +843,12 @@ Best regards,
                 </div>
               )}
               
-              {/* 初始状态提示 */}
               {!parsedData && !isParsing && (
                   <div className="bg-white p-6 rounded-lg shadow-md text-center text-gray-500 py-16 print:hidden">
                       <p>解析结果将在此处显示</p>
                   </div>
               )}
 
-              {/* Section 3: 报价面板 */}
               {showQuotePanel && parsedData && (
                 <div className="bg-white p-6 rounded-lg shadow-md space-y-6 print:hidden">
                   <h2 className="text-xl font-semibold mb-4 flex items-center">
@@ -903,9 +941,7 @@ Best regards,
         </main>
       </div>
       
-      {/* --- 专属打印区 (核心) --- */}
       <div className="hidden print:block w-full bg-white text-black p-8">
-        {/* 页眉 */}
         <div className="flex justify-between items-start pb-4 border-b-2 border-black">
           <div>
             <h1 className="text-2xl font-bold">芯达电子科技有限公司</h1>
@@ -917,7 +953,6 @@ Best regards,
           </div>
         </div>
 
-        {/* 单据与客户信息 */}
         <div className="flex justify-between items-center mt-6">
           <div className="text-sm">
             <p><strong>To:</strong> {parsedData?.customerInfo.customer_name || 'N/A'}</p>
@@ -928,7 +963,6 @@ Best regards,
           </div>
         </div>
 
-        {/* 物料表格 */}
         <div className="mt-8">
           <table className="w-full border-collapse border border-gray-400">
             <thead>
@@ -967,7 +1001,6 @@ Best regards,
           </table>
         </div>
 
-        {/* 汇总与条款 */}
         <div className="flex justify-between items-start mt-8">
           <div className="text-xs text-gray-700 space-y-1">
             <p className="font-semibold">备注 (Terms):</p>
@@ -981,7 +1014,6 @@ Best regards,
           </div>
         </div>
 
-        {/* 签名区 */}
         <div className="mt-24 flex justify-end">
           <div className="w-64 text-center">
             <div className="border-b-2 border-black pb-1"></div>
