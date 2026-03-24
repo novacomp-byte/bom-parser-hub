@@ -5,7 +5,7 @@ import { useState, useEffect } from 'react';
 // 导入 Supabase 客户端，用于与数据库交互
 import { supabase } from '@/lib/supabase';
 // 导入 lucide-react 的图标，用于美化 UI
-import { UploadCloud, X, CheckCircle, ArrowRight, Loader2, KeyRound, AlertTriangle, Database, FileText, FileUp, Sparkles, ExternalLink, Save, Printer, Mail, ClipboardCheck } from 'lucide-react';
+import { UploadCloud, X, CheckCircle, ArrowRight, Loader2, KeyRound, AlertTriangle, Database, FileText, FileUp, Sparkles, ExternalLink, Save, Printer, Mail, ClipboardCheck, MessageSquare, Upload, Edit } from 'lucide-react';
 import * as XLSX from 'xlsx';
 
 // 定义物料行的数据结构
@@ -63,7 +63,14 @@ export default function Home() {
   const [inventoryData, setInventoryData] = useState<Record<string, { stock: number | null; price: number | null }>>({});
   const [isCheckingInventory, setIsCheckingInventory] = useState(false);
 
-  // --- 快速入库 State ---
+  // --- 新的库存录入 State ---
+  const [inventoryTab, setInventoryTab] = useState<'ai' | 'excel' | 'manual'>('ai');
+  const [inventoryAiText, setInventoryAiText] = useState('');
+  const [isUploadingExcel, setIsUploadingExcel] = useState(false);
+  const [excelUploadError, setExcelUploadError] = useState<string | null>(null);
+  const [excelUploadSuccess, setExcelUploadSuccess] = useState<string | null>(null);
+
+  // --- 手动单条录入 State (原快速入库) ---
   const [inventoryPartNumber, setInventoryPartNumber] = useState('');
   const [inventoryBrand, setInventoryBrand] = useState('');
   const [inventoryStock, setInventoryStock] = useState('');
@@ -152,7 +159,7 @@ export default function Home() {
     }
   };
 
-  // 3. 文件上传处理
+  // 3. 文件上传处理 (左侧BOM解析)
   const handleFileUpload = (file: File) => {
     const reader = new FileReader();
     reader.onload = (e) => {
@@ -164,9 +171,9 @@ export default function Home() {
           const worksheet = workbook.Sheets[sheetName];
           let csvData = XLSX.utils.sheet_to_csv(worksheet);
           
-          const rows = csvData.split('\\n');
+          const rows = csvData.split('\n');
           if (rows.length > 100) {
-            csvData = rows.slice(0, 100).join('\\n');
+            csvData = rows.slice(0, 100).join('\n');
           }
 
           setRawText(csvData);
@@ -288,7 +295,7 @@ export default function Home() {
   const extractAlternativeInfo = (aiSuggestion: string): { alternative_part: string; alternative_brand: string } | null => {
     if (!aiSuggestion || aiSuggestion.includes('暂无')) return null;
     // 修复点：优化正则表达式以匹配 "平替型号：SY8303ABC (Silergy)" 这种格式
-    const match = aiSuggestion.match(/(?:平替型号|推荐平替|Alternative)[：:]\\s*([^\\s(]+)\\s*\\(([^)]+)\\)/);
+    const match = aiSuggestion.match(/(?:平替型号|推荐平替|Alternative)[：:]\s*([^\s(]+)\s*\(([^)]+)\)/);
     if (match && match[1] && match[2]) {
       return {
         alternative_part: match[1].trim(),
@@ -335,7 +342,7 @@ export default function Home() {
     }
   };
 
-  // 8. 快速录入库存逻辑
+  // 8. 手动单条录入库存逻辑 (原快速入库)
   const handleInventorySubmit = async (e: React.FormEvent) => {
       e.preventDefault();
       setInventoryError(null);
@@ -351,16 +358,16 @@ export default function Home() {
           const { error } = await supabase
               .schema('erp_private')
               .from('internal_inventory')
-              .insert({
+              .upsert({
                   part_number: inventoryPartNumber,
                   brand: inventoryBrand,
                   actual_stock: inventoryStock ? parseInt(inventoryStock, 10) : null,
                   cost_price: parseFloat(inventoryCostPrice),
-              });
+              }, { onConflict: 'part_number' });
 
           if (error) throw error;
 
-          setInventorySuccess("✅ 已成功录入私有库存！");
+          setInventorySuccess("✅ 已成功录入/更新私有库存！");
           setInventoryPartNumber('');
           setInventoryBrand('');
           setInventoryStock('');
@@ -389,7 +396,7 @@ export default function Home() {
     const quoteBody = quoteItems.map(item => {
       const partNumber = item.use_replacement ? extractAlternativeInfo(item.ai_recommendation || item.recommendation || '')?.alternative_part || item.part_number : item.part_number;
       return `${partNumber} | ${item.our_quote} ${item.currency} | ${item.lead_time}`;
-    }).join('\\n');
+    }).join('\n');
 
     const emailText = `
 Hi ${parsedData.customerInfo.customer_name || 'Team'},
@@ -420,6 +427,84 @@ Best regards,
       return acc + (unitPrice * quantity);
     }, 0).toFixed(2);
   };
+  
+  // 12. [新增] Excel 库存上传逻辑
+  const handleInventoryExcelUpload = (file: File) => {
+    setExcelUploadError(null);
+    setExcelUploadSuccess(null);
+    setIsUploadingExcel(true);
+    
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      try {
+        const data = e.target?.result;
+        const workbook = XLSX.read(data, { type: 'array' });
+        const sheetName = workbook.SheetNames[0];
+        const worksheet = workbook.Sheets[sheetName];
+        const json: any[] = XLSX.utils.sheet_to_json(worksheet);
+
+        if (json.length === 0) {
+          throw new Error("Excel 文件为空或格式不正确。");
+        }
+
+        // 映射列名 (中文 -> 数据库字段)
+        const columnMapping: { [key: string]: string } = {
+          '型号': 'part_number',
+          '品牌': 'brand',
+          '数量': 'actual_stock',
+          '库存': 'actual_stock',
+          '底价': 'cost_price',
+          '成本': 'cost_price',
+        };
+
+        const dataToUpsert = json.map(row => {
+          const newRow: { [key: string]: any } = {};
+          let partNumber = null;
+          for (const key in row) {
+            const mappedKey = Object.keys(columnMapping).find(cnKey => key.trim().includes(cnKey));
+            if (mappedKey) {
+              newRow[columnMapping[mappedKey]] = row[key];
+              if (columnMapping[mappedKey] === 'part_number') {
+                partNumber = row[key];
+              }
+            }
+          }
+          // 关键字段校验
+          if (!partNumber) {
+            return null; // 如果没有型号，则此行无效
+          }
+          return newRow;
+        }).filter(item => item && item.part_number); // 过滤掉无效行
+
+        if (dataToUpsert.length === 0) {
+          throw new Error("未在文件中找到有效的‘型号’列，或所有行都缺少型号。");
+        }
+
+        const { error: upsertError } = await supabase
+          .schema('erp_private')
+          .from('internal_inventory')
+          .upsert(dataToUpsert, { onConflict: 'part_number' });
+
+        if (upsertError) {
+          throw upsertError;
+        }
+
+        setExcelUploadSuccess(`成功处理 ${dataToUpsert.length} 条记录！`);
+
+      } catch (err: any) {
+        setExcelUploadError(`处理失败: ${err.message}`);
+      } finally {
+        setIsUploadingExcel(false);
+      }
+    };
+    reader.onerror = (error) => {
+      console.error("File reading error:", error);
+      setExcelUploadError("读取文件时发生错误。");
+      setIsUploadingExcel(false);
+    };
+    reader.readAsArrayBuffer(file);
+  };
+
 
   // --- UI 渲染 ---
 
@@ -473,11 +558,9 @@ Best regards,
               {/* Col 1: BOM Input */}
               <div className={`bg-white p-6 rounded-lg shadow-md`}>
                  <div className="flex border-b mb-4">
-                  <button onClick={() => setActiveTab('paste')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'paste' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>\
-                    <FileText className="mr-2 h-5 w-5" /> 粘贴文本
+                  <button onClick={() => setActiveTab('paste')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'paste' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>                    <FileText className="mr-2 h-5 w-5" /> 粘贴文本
                   </button>
-                  <button onClick={() => setActiveTab('upload')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'upload' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>\
-                    <FileUp className="mr-2 h-5 w-5" /> 上传BOM
+                  <button onClick={() => setActiveTab('upload')} className={`flex items-center px-4 py-2 text-lg font-semibold transition-colors duration-200 ${activeTab === 'upload' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>                    <FileUp className="mr-2 h-5 w-5" /> 上传BOM
                   </button>
                 </div>
 
@@ -514,39 +597,107 @@ Best regards,
                 )}
               </div>
 
-              {/* Col 2: Quick Inventory Entry */}
+              {/* Col 2: REFACTORED Quick Inventory Entry */}
                <div className="bg-white p-6 rounded-lg shadow-md">
-                 <h2 className="text-xl font-semibold mb-4 flex items-center">
-                    <span className="text-2xl mr-2">🏭</span> 快速录入库存/底价
-                  </h2>
-                  <form onSubmit={handleInventorySubmit} className="space-y-4">
-                      <div>
-                          <label htmlFor="part-number" className="block text-sm font-medium text-gray-700">型号 (Part Number)</label>
-                          <input type="text" id="part-number" value={inventoryPartNumber} onChange={(e) => setInventoryPartNumber(e.target.value)} className="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="例如: STM32F103C8T6" />
-                      </div>
-                       <div>
-                          <label htmlFor="brand" className="block text-sm font-medium text-gray-700">品牌 (Brand)</label>
-                          <input type="text" id="brand" value={inventoryBrand} onChange={(e) => setInventoryBrand(e.target.value)} className="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="例如: ST" />
-                      </div>
-                       <div>
-                          <label htmlFor="stock" className="block text-sm font-medium text-gray-700">现货数量 (Stock)</label>
-                          <input type="number" id="stock" value={inventoryStock} onChange={(e) => setInventoryStock(e.target.value)} className="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="例如: 10000" />
-                      </div>
-                       <div>
-                          <label htmlFor="cost-price" className="block text-sm font-medium text-gray-700">成本底价</label>
-                          <div className="mt-1 relative rounded-md shadow-sm">
-                              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                                  <span className="text-gray-500 sm:text-sm">¥</span>
-                              </div>
-                              <input type="number" id="cost-price" value={inventoryCostPrice} onChange={(e) => setInventoryCostPrice(e.target.value)} className="block w-full pl-7 pr-3 py-2 bg-white border border-gray-300 rounded-md placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="例如: 15.5" />
-                          </div>
-                      </div>
-                      {inventoryError && (<p className="text-sm text-red-600">{inventoryError}</p>)}
-                      {inventorySuccess && (<p className="text-sm text-green-600">{inventorySuccess}</p>)}
-                      <button type="submit" disabled={isSavingInventory} className="w-full bg-green-600 text-white py-3 rounded-md hover:bg-green-700 transition duration-300 disabled:bg-green-300 flex items-center justify-center">
-                           {isSavingInventory ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <Save className="mr-2 h-5 w-5" />} 快捷入库
-                      </button>
-                  </form>
+                 <div className="flex border-b mb-4">
+                    <button onClick={() => setInventoryTab('ai')} className={`flex items-center px-4 py-2 font-semibold transition-colors duration-200 ${inventoryTab === 'ai' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
+                        <MessageSquare className="mr-2 h-5 w-5" /> 粘贴报价
+                    </button>
+                    <button onClick={() => setInventoryTab('excel')} className={`flex items-center px-4 py-2 font-semibold transition-colors duration-200 ${inventoryTab === 'excel' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
+                        <Upload className="mr-2 h-5 w-5" /> 上传库存表
+                    </button>
+                    <button onClick={() => setInventoryTab('manual')} className={`flex items-center px-4 py-2 font-semibold transition-colors duration-200 ${inventoryTab === 'manual' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
+                        <Edit className="mr-2 h-5 w-5" /> 手动单条
+                    </button>
+                 </div>
+                 
+                {/* Tab 1: AI 文本解析 */}
+                {inventoryTab === 'ai' && (
+                    <div className="space-y-4">
+                         <h3 className="text-lg font-semibold text-gray-800">AI 文本解析入库</h3>
+                         <textarea
+                            value={inventoryAiText}
+                            onChange={(e) => setInventoryAiText(e.target.value)}
+                            placeholder="在此粘贴供应商的聊天记录或报价文本，AI 将自动识别型号、价格和库存..."
+                            className="w-full h-48 p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                        <button 
+                            onClick={() => console.log('待接通 AI')} 
+                            className="w-full bg-green-600 text-white py-2.5 rounded-md hover:bg-green-700 transition duration-300 flex items-center justify-center"
+                        >
+                            <Sparkles className="mr-2 h-5 w-5" /> AI 解析并入库
+                        </button>
+                        <p className="text-xs text-gray-500 text-center">提示：此功能待上线，点击按钮目前只会在控制台输出信息。</p>
+                    </div>
+                )}
+
+                {/* Tab 2: Excel 批量上传 */}
+                {inventoryTab === 'excel' && (
+                    <div className="space-y-4">
+                        <h3 className="text-lg font-semibold text-gray-800">上传库存表 (Excel/CSV)</h3>
+                        <div 
+                            onClick={() => document.getElementById('inventory-file-input')?.click()} 
+                            className="w-full h-48 p-4 border-2 border-dashed border-gray-300 rounded-md flex flex-col items-center justify-center text-gray-500 hover:border-blue-500 hover:text-blue-500 transition cursor-pointer"
+                        >
+                            <input 
+                                type="file" 
+                                id="inventory-file-input" 
+                                className="hidden" 
+                                onChange={(e) => e.target.files && handleInventoryExcelUpload(e.target.files[0])} 
+                                accept=".xlsx, .xls, .csv" 
+                            />
+                            <UploadCloud size={40} className="mb-2" />
+                            <p className="font-semibold">点击或拖拽文件上传</p>
+                            <p className="text-sm">支持 .xlsx, .xls, .csv 格式</p>
+                        </div>
+                        {isUploadingExcel && (
+                            <div className="flex items-center justify-center text-blue-600">
+                                <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                                正在处理文件...
+                            </div>
+                        )}
+                        {excelUploadError && (<p className="text-sm text-red-600">{excelUploadError}</p>)}
+                        {excelUploadSuccess && (<p className="text-sm text-green-600">{excelUploadSuccess}</p>)}
+                         <p className="text-xs text-gray-500">
+                            * 请确保 Excel 表头包含“型号”、“品牌”、“数量/库存”、“底价/成本”等关键字。
+                        </p>
+                    </div>
+                )}
+
+                {/* Tab 3: 手动单条 */}
+                {inventoryTab === 'manual' && (
+                    <div>
+                        <h3 className="text-lg font-semibold text-gray-800 mb-4">手动单条快捷入库</h3>
+                        <form onSubmit={handleInventorySubmit} className="space-y-4">
+                            <div>
+                                <label htmlFor="part-number" className="block text-sm font-medium text-gray-700">型号 (Part Number)</label>
+                                <input type="text" id="part-number" value={inventoryPartNumber} onChange={(e) => setInventoryPartNumber(e.target.value)} className="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="例如: STM32F103C8T6" />
+                            </div>
+                            <div>
+                                <label htmlFor="brand" className="block text-sm font-medium text-gray-700">品牌 (Brand)</label>
+                                <input type="text" id="brand" value={inventoryBrand} onChange={(e) => setInventoryBrand(e.target.value)} className="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="例如: ST" />
+                            </div>
+                            <div>
+                                <label htmlFor="stock" className="block text-sm font-medium text-gray-700">现货数量 (Stock)</label>
+                                <input type="number" id="stock" value={inventoryStock} onChange={(e) => setInventoryStock(e.target.value)} className="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="例如: 10000" />
+                            </div>
+                            <div>
+                                <label htmlFor="cost-price" className="block text-sm font-medium text-gray-700">成本底价</label>
+                                <div className="mt-1 relative rounded-md shadow-sm">
+                                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                                        <span className="text-gray-500 sm:text-sm">¥</span>
+                                    </div>
+                                    <input type="number" id="cost-price" value={inventoryCostPrice} onChange={(e) => setInventoryCostPrice(e.target.value)} className="block w-full pl-7 pr-3 py-2 bg-white border border-gray-300 rounded-md placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="例如: 15.5" />
+                                </div>
+                            </div>
+                            {inventoryError && (<p className="text-sm text-red-600">{inventoryError}</p>)}
+                            {inventorySuccess && (<p className="text-sm text-green-600">{inventorySuccess}</p>)}
+                            <button type="submit" disabled={isSavingInventory} className="w-full bg-indigo-600 text-white py-3 rounded-md hover:bg-indigo-700 transition duration-300 disabled:bg-indigo-300 flex items-center justify-center">
+                                {isSavingInventory ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <Save className="mr-2 h-5 w-5" />} 快捷入库/更新
+                            </button>
+                        </form>
+                    </div>
+                )}
                </div>
             </div>
 
