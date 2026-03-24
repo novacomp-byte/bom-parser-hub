@@ -72,6 +72,7 @@ export default function Home() {
   const [isParsingSupply, setIsParsingSupply] = useState(false);
   const [supplyParseSuccess, setSupplyParseSuccess] = useState<string | null>(null);
   const [supplyParseError, setSupplyParseError] = useState<string | null>(null);
+  const [supplyParsedItems, setSupplyParsedItems] = useState<any[] | null>(null); // 新增 State
 
   // --- 手动单条录入 State (原快速入库) ---
   const [inventoryPartNumber, setInventoryPartNumber] = useState('');
@@ -96,7 +97,7 @@ export default function Home() {
     }
   };
 
-  // 新增逻辑: 当报价项出现时，自动查询内部库存
+  // 当报价项出现时，自动查询内部库存
   useEffect(() => {
     if (quoteItems.length > 0) {
       const checkInventory = async () => {
@@ -124,13 +125,13 @@ export default function Home() {
     }
   }, [quoteItems]);
 
-  // 2. 调用后端 API 解析文本
+  // 2. 调用后端 API 解析客户询价
   const handleParse = async (textToParse: string) => {
     setError(null);
     setSuccessMessage(null);
     setParsedData(null);
-    setShowQuotePanel(false); // 开始新解析时隐藏报价面板
-    setQuoteItems([]); // 清空旧的报价项
+    setShowQuotePanel(false); 
+    setQuoteItems([]); 
     setSavedRows(new Set()); 
 
     if (!textToParse.trim()) {
@@ -347,6 +348,7 @@ export default function Home() {
       e.preventDefault();
       setInventoryError(null);
       setInventorySuccess(null);
+      setSupplyParsedItems(null);
 
       if (!inventoryPartNumber.trim() || !inventoryCostPrice.trim()) {
           setInventoryError("型号和成本底价不能为空。");
@@ -433,6 +435,7 @@ Best regards,
     setExcelUploadError(null);
     setExcelUploadSuccess(null);
     setIsUploadingExcel(true);
+    setSupplyParsedItems(null); // 清空旧的解析结果
     
     const reader = new FileReader();
     reader.onload = async (e) => {
@@ -488,6 +491,7 @@ Best regards,
         }
 
         setExcelUploadSuccess(`成功处理 ${dataToUpsert.length} 条记录！`);
+        setSupplyParsedItems(dataToUpsert); // 显示解析结果
 
       } catch (err: any) {
         setExcelUploadError(`处理失败: ${err.message}`);
@@ -503,7 +507,7 @@ Best regards,
     reader.readAsArrayBuffer(file);
   };
 
-  // 13. [新增] AI 供应商报价解析与入库
+  // 13. AI 供应商报价解析与入库
   const handleAiSupplyParse = async () => {
     if (!inventoryAiText.trim()) {
       setSupplyParseError("粘贴内容不能为空。");
@@ -511,6 +515,7 @@ Best regards,
     }
     setSupplyParseError(null);
     setSupplyParseSuccess(null);
+    setSupplyParsedItems(null); // 开始时清空旧数据
     setIsParsingSupply(true);
 
     try {
@@ -538,10 +543,10 @@ Best regards,
       if (upsertError) {
         throw upsertError;
       }
-
+      
+      setSupplyParsedItems(data.items); // 保存解析结果用于显示
       setSupplyParseSuccess(`✅ 解析并入库成功！共处理 ${data.items.length} 条记录。`);
       setInventoryAiText('');
-      setTimeout(() => setSupplyParseSuccess(null), 4000);
 
     } catch (err: any) {
       setSupplyParseError(`处理失败: ${err.message}`);
@@ -643,13 +648,13 @@ Best regards,
                   🏭 快速入库/更新底价 (Supply)
                 </h2>
                  <div className="flex border-b mb-4">
-                    <button onClick={() => setInventoryTab('ai')} className={`flex items-center px-4 py-2 font-semibold transition-colors duration-200 ${inventoryTab === 'ai' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
+                    <button onClick={() => { setInventoryTab('ai'); setSupplyParsedItems(null); }} className={`flex items-center px-4 py-2 font-semibold transition-colors duration-200 ${inventoryTab === 'ai' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
                         <MessageSquare className="mr-2 h-5 w-5" /> 粘贴报价
                     </button>
-                    <button onClick={() => setInventoryTab('excel')} className={`flex items-center px-4 py-2 font-semibold transition-colors duration-200 ${inventoryTab === 'excel' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
+                    <button onClick={() => { setInventoryTab('excel'); setSupplyParsedItems(null); }} className={`flex items-center px-4 py-2 font-semibold transition-colors duration-200 ${inventoryTab === 'excel' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
                         <Upload className="mr-2 h-5 w-5" /> 上传库存表
                     </button>
-                    <button onClick={() => setInventoryTab('manual')} className={`flex items-center px-4 py-2 font-semibold transition-colors duration-200 ${inventoryTab === 'manual' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
+                    <button onClick={() => { setInventoryTab('manual'); setSupplyParsedItems(null); }} className={`flex items-center px-4 py-2 font-semibold transition-colors duration-200 ${inventoryTab === 'manual' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500 hover:text-blue-500'}`}>
                         <Edit className="mr-2 h-5 w-5" /> 手动单条
                     </button>
                  </div>
@@ -670,8 +675,36 @@ Best regards,
                             {isParsingSupply ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <Sparkles className="mr-2 h-5 w-5" />} 
                             AI 解析并入库
                         </button>
-                        {supplyParseError && (<p className="text-sm text-red-600">{supplyParseError}</p>)}
-                        {supplyParseSuccess && (<p className="text-sm text-green-600">{supplyParseSuccess}</p>)}
+                        {supplyParseError && (<p className="text-sm text-red-600 mt-2">{supplyParseError}</p>)}
+                        {supplyParseSuccess && (<p className="text-sm text-green-600 mt-2">{supplyParseSuccess}</p>)}
+
+                        {supplyParsedItems && supplyParsedItems.length > 0 && (
+                          <div className="mt-4">
+                            <p className="text-sm font-semibold text-gray-700 mb-2">AI 解析并入库结果:</p>
+                            <div className="border border-gray-200 rounded-lg overflow-hidden">
+                              <table className="w-full text-sm">
+                                <thead className="bg-gray-50">
+                                  <tr>
+                                    <th className="p-2 text-left font-semibold text-gray-600">型号 (Part)</th>
+                                    <th className="p-2 text-left font-semibold text-gray-600">品牌 (Brand)</th>
+                                    <th className="p-2 text-left font-semibold text-gray-600">数量 (Stock)</th>
+                                    <th className="p-2 text-left font-semibold text-gray-600">底价 (Cost)</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="bg-white divide-y divide-gray-200">
+                                  {supplyParsedItems.map((item, index) => (
+                                    <tr key={index} className="hover:bg-gray-50">
+                                      <td className="p-2 whitespace-nowrap font-mono text-gray-800">{item.part_number}</td>
+                                      <td className="p-2 whitespace-nowrap text-gray-600">{item.brand || 'N/A'}</td>
+                                      <td className="p-2 whitespace-nowrap text-gray-600">{item.actual_stock?.toLocaleString() || 'N/A'}</td>
+                                      <td className="p-2 whitespace-nowrap text-gray-800 font-medium">{item.cost_price ? `¥${item.cost_price}` : 'N/A'}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        )}
                     </div>
                 )}
 
