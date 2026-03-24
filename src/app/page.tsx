@@ -615,21 +615,19 @@ Best regards,
                                   }
                                 </td>
                                 <td className="px-6 py-4 text-center">
-                                    {extractAlternativeInfo(item.ai_recommendation || '') && (
-                                        <button
-                                            onClick={() => handleSaveToKnowledgeBase(item, index)}
-                                            disabled={savingToKnowledgeBase[index] || savedRows.has(index)}
-                                            className="p-2 text-xs font-medium rounded-md transition-colors disabled:cursor-not-allowed flex items-center bg-blue-100 text-blue-700 hover:bg-blue-200 disabled:bg-green-100 disabled:text-green-800"
-                                        >
-                                            {savingToKnowledgeBase[index] ? (
-                                                <Loader2 className="h-4 w-4 animate-spin" />
-                                            ) : savedRows.has(index) ? (
-                                                <><CheckCircle className="h-4 w-4" /><span className="ml-1.5">已收录</span></>
-                                            ) : (
-                                                <><Save className="h-4 w-4" /><span className="ml-1.5">💾 收录</span></>
-                                            )}
-                                        </button>
-                                    )}
+                                    <button
+                                        onClick={() => handleSaveToKnowledgeBase(item, index)}
+                                        disabled={!extractAlternativeInfo(item.ai_recommendation || '') || savingToKnowledgeBase[index] || savedRows.has(index)}
+                                        className="p-2 text-xs font-medium rounded-md transition-colors disabled:cursor-not-allowed flex items-center bg-blue-100 text-blue-700 hover:bg-blue-200 disabled:bg-green-100 disabled:text-green-800 disabled:opacity-50"
+                                    >
+                                        {savingToKnowledgeBase[index] ? (
+                                            <Loader2 className="h-4 w-4 animate-spin" />
+                                        ) : savedRows.has(index) ? (
+                                            <><CheckCircle className="h-4 w-4" /><span className="ml-1.5">已收录</span></>
+                                        ) : (
+                                            <><Save className="h-4 w-4" /><span className="ml-1.5">💾 收录</span></>
+                                        )}
+                                    </button>
                                 </td>
                               </tr>
                             ))}
