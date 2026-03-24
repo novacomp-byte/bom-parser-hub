@@ -435,12 +435,16 @@ Best regards,
     setExcelUploadError(null);
     setExcelUploadSuccess(null);
     setIsUploadingExcel(true);
-    setSupplyParsedItems(null); // 清空旧的解析结果
-    
+    setSupplyParsedItems(null);
+
     const reader = new FileReader();
+
     reader.onload = async (e) => {
       try {
         const data = e.target?.result;
+        if (!data) {
+          throw new Error("无法读取文件。");
+        }
         const workbook = XLSX.read(data, { type: 'array' });
         const sheetName = workbook.SheetNames[0];
         const worksheet = workbook.Sheets[sheetName];
@@ -450,48 +454,75 @@ Best regards,
           throw new Error("Excel 文件为空或格式不正确。");
         }
 
-        const columnMapping: { [key: string]: string } = {
-          '型号': 'part_number',
-          '品牌': 'brand',
-          '数量': 'actual_stock',
-          '库存': 'actual_stock',
-          '底价': 'cost_price',
-          '成本': 'cost_price',
+        // --- 智能字段映射 ---
+        const fieldAliases = {
+          part_number: ['型号', 'part', 'pn', '料号'],
+          brand: ['品牌', 'brand', 'mfg'],
+          actual_stock: ['数量', '库存', 'qty', 'stock'],
+          cost_price: ['价格', '底价', '单价', 'price', 'cost'],
         };
 
-        const dataToUpsert = json.map(row => {
-          const newRow: { [key: string]: any } = {};
-          let partNumber = null;
-          for (const key in row) {
-            const mappedKey = Object.keys(columnMapping).find(cnKey => key.trim().includes(cnKey));
-            if (mappedKey) {
-              newRow[columnMapping[mappedKey]] = row[key];
-              if (columnMapping[mappedKey] === 'part_number') {
-                partNumber = row[key];
-              }
-            }
-          }
-          if (!partNumber) {
-            return null;
-          }
-          return newRow;
-        }).filter(item => item && item.part_number);
+        const headers = Object.keys(json[0]);
+        const headerMapping: { [key: string]: string } = {};
 
-        if (dataToUpsert.length === 0) {
-          throw new Error("未在文件中找到有效的‘型号’列，或所有行都缺少型号。");
+        for (const standardField in fieldAliases) {
+          const aliases = fieldAliases[standardField as keyof typeof fieldAliases];
+          const foundHeader = headers.find(header => 
+            aliases.some(alias => header.toLowerCase().includes(alias))
+          );
+          if (foundHeader) {
+            headerMapping[standardField] = foundHeader;
+          }
+        }
+        
+        if (!headerMapping.part_number) {
+            throw new Error("文件表头必须包含‘型号', 'part', 'pn' 或 '料号'中的一个。");
         }
 
+        // --- 数据清洗与转换 ---
+        const cleanNumber = (val: any): number | null => {
+            if (val === null || val === undefined) return null;
+            if (typeof val === 'number') return isNaN(val) ? null : val;
+            let strVal = String(val).toLowerCase().trim();
+            
+            let multiplier = 1;
+            if (strVal.endsWith('k')) {
+                multiplier = 1000;
+                strVal = strVal.slice(0, -1);
+            }
+            
+            const num = parseFloat(strVal.replace(/[^0-9.-]/g, ''));
+            return isNaN(num) ? null : num * multiplier;
+        }
+
+        const validItems = json.map(row => {
+          const part_number = row[headerMapping.part_number]?.toString().trim();
+          if (!part_number) return null;
+
+          return {
+            part_number,
+            brand: row[headerMapping.brand]?.toString().trim() || 'Unknown',
+            actual_stock: cleanNumber(row[headerMapping.actual_stock]),
+            cost_price: cleanNumber(row[headerMapping.cost_price]),
+          };
+        }).filter((item): item is NonNullable<typeof item> => item !== null);
+
+        if (validItems.length === 0) {
+          throw new Error("在文件中未找到任何有效的物料行。");
+        }
+
+        // --- 批量写入数据库 ---
         const { error: upsertError } = await supabase
           .schema('erp_private')
           .from('internal_inventory')
-          .upsert(dataToUpsert, { onConflict: 'part_number' });
+          .upsert(validItems, { onConflict: 'part_number' });
 
         if (upsertError) {
           throw upsertError;
         }
 
-        setExcelUploadSuccess(`成功处理 ${dataToUpsert.length} 条记录！`);
-        setSupplyParsedItems(dataToUpsert); // 显示解析结果
+        setExcelUploadSuccess(`✅ 成功批量入库 ${validItems.length} 条记录！`);
+        setSupplyParsedItems(validItems.slice(0, 5)); // 仅显示前5条作为预览
 
       } catch (err: any) {
         setExcelUploadError(`处理失败: ${err.message}`);
@@ -499,11 +530,13 @@ Best regards,
         setIsUploadingExcel(false);
       }
     };
+
     reader.onerror = (error) => {
       console.error("File reading error:", error);
       setExcelUploadError("读取文件时发生错误。");
       setIsUploadingExcel(false);
     };
+
     reader.readAsArrayBuffer(file);
   };
 
@@ -733,6 +766,33 @@ Best regards,
                         )}
                         {excelUploadError && (<p className="text-sm text-red-600">{excelUploadError}</p>)}
                         {excelUploadSuccess && (<p className="text-sm text-green-600">{excelUploadSuccess}</p>)}
+                        {supplyParsedItems && supplyParsedItems.length > 0 && (
+                          <div className="mt-4">
+                            <p className="text-sm font-semibold text-gray-700 mb-2">上传数据预览 (前 5 条):</p>
+                            <div className="border border-gray-200 rounded-lg overflow-hidden">
+                              <table className="w-full text-sm">
+                                <thead className="bg-gray-50">
+                                  <tr>
+                                    <th className="p-2 text-left font-semibold text-gray-600">型号 (Part)</th>
+                                    <th className="p-2 text-left font-semibold text-gray-600">品牌 (Brand)</th>
+                                    <th className="p-2 text-left font-semibold text-gray-600">数量 (Stock)</th>
+                                    <th className="p-2 text-left font-semibold text-gray-600">底价 (Cost)</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="bg-white divide-y divide-gray-200">
+                                  {supplyParsedItems.map((item, index) => (
+                                    <tr key={index} className="hover:bg-gray-50">
+                                      <td className="p-2 whitespace-nowrap font-mono text-gray-800">{item.part_number}</td>
+                                      <td className="p-2 whitespace-nowrap text-gray-600">{item.brand || 'N/A'}</td>
+                                      <td className="p-2 whitespace-nowrap text-gray-600">{item.actual_stock?.toLocaleString() || 'N/A'}</td>
+                                      <td className="p-2 whitespace-nowrap text-gray-800 font-medium">{item.cost_price ? `¥${item.cost_price}` : 'N/A'}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        )}
                          <p className="text-xs text-gray-500">
                             * 请确保 Excel 表头包含“型号”、“品牌”、“数量/库存”、“底价/成本”等关键字。
                         </p>
