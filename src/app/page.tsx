@@ -653,6 +653,9 @@ Best regards,
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col items-center justify-center text-center">
             <h1 className="text-2xl font-bold text-gray-900">智能 BOM 报价工作台</h1>
             <p className="text-sm text-gray-500">一个用于从非结构化文本中提取询价信息的内部工具</p>
+            <a href="/guide" target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
+              📖 查看系统使用指南
+            </a>
           </div>
         </header>
 
