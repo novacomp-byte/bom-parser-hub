@@ -174,6 +174,7 @@ export default function Home() {
 
     } catch (e: any) {
       setError(e.message || '发生未知错误');
+      alert('解析失败，请检查网络或重试！'); // 添加 alert
     } finally {
       setIsParsing(false);
     }

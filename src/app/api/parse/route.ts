@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
             "quantity": "Extract the required quantity as a number. If not available, use null.",
             "target_price": "Extract the target price as a number. If not available, use null.",
             "currency": "ALWAYS set 'currency' to 'RMB' regardless of the input text. Never output 'USD' or '$'.",
-            "ai_recommendation": "作为资深器件应用工程师，请为该型号推荐1-2个可兼容的平替型号（优先考虑国内知名品牌，如圣邦微 SGMICRO, 思瑞浦 3PEAK, 长晶 CJ 等）。返回内容必须包含：品牌、是否Pin-to-Pin、核心参数对比（如电压、电流、封装）、推荐理由（如：国内现货充裕、成本更低、性能对标等）。若无合适推荐，则返回'暂无平替建议'。"
+            "ai_recommendation": "推荐1个兼容的平替型号和品牌（如：SGM8049 (SGMICRO)），若无合适推荐，返回'暂无'。不要写任何解释、对比或理由，字数严格限制在15个字以内。"
           }
         ]
       }
