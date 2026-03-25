@@ -89,7 +89,7 @@ export default function Home() {
   const [supplyParseSuccess, setSupplyParseSuccess] = useState<string | null>(null);
   const [supplyParseError, setSupplyParseError] = useState<string | null>(null);
   const [supplyParsedItems, setSupplyParsedItems] = useState<any[] | null>(null); // 新增 State
-  const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
 
   // --- 手动单条录入 State (原快速入库) ---
   const [inventoryPartNumber, setInventoryPartNumber] = useState('');
@@ -187,77 +187,80 @@ export default function Home() {
     reader.onload = async (e) => {
       try {
         const data = e.target?.result;
-        if (!data) {
-          throw new Error("无法读取文件数据。");
-        }
+        if (!data) throw new Error("无法读取文件数据。");
+
         const workbook = XLSX.read(data, { type: 'array' });
         const sheetName = workbook.SheetNames[0];
         const worksheet = workbook.Sheets[sheetName];
         const jsonData: any[] = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
         
-        const allRows = jsonData.filter(row => Array.isArray(row) && row.length > 0 && row.some(cell => cell !== null && cell !== '' && cell.toString().trim() !== ''));
+        const dataRows = jsonData.filter(row => Array.isArray(row) && row.length > 0 && row.some(cell => cell != null && cell.toString().trim() !== ''));
 
-        if (allRows.length === 0) {
+        if (dataRows.length === 0) {
           setError("文件中未找到有效数据行。");
           return;
         }
 
-        // 为解析过程做准备
+        // --- 为解析过程重置状态 ---
         setError(null);
         setSuccessMessage(null);
-        setParsedData(null);
+        // 关键：初始化为一个有 items 数组的空对象，而不是 null
+        setParsedData({ customerInfo: { customer_name: '', customer_email: '', country: '', source: 'bom_upload' }, items: [] });
         setShowQuotePanel(false); 
         setQuoteItems([]); 
         setSavedRows(new Set()); 
         setInquiryCreatedAt(null);
         setIsParsing(true);
-        setProgress({ current: 0, total: allRows.length });
+        setProgress(`🚀 智能解析中... (已完成: 0 / ${dataRows.length} 行)`);
 
-        // 将数据按每15行切分
-        const chunkSize = 15;
-        const chunks = [];
-        for (let i = 0; i < allRows.length; i += chunkSize) {
-          chunks.push(allRows.slice(i, i + chunkSize));
-        }
-
-        // 串行请求并增量渲染
-        for (const chunk of chunks) {
-          const chunkText = chunk.map(row => 
-              row.map((cell: any) => String(cell ?? '')).join(',')
-          ).join('\n');
+        // 1. 每 15 行一个批次进行切片
+        for (let i = 0; i < dataRows.length; i += 15) {
+          const chunk = dataRows.slice(i, i + 15);
+          
+          // 2. 极其重要：把这 15 行的 Excel 数组，强制转换为“带换行的纯文本”
+          // 否则后端 req.json() 接收到复杂数组可能会崩溃报错
+          const chunkText = chunk.map(row => JSON.stringify(row)).join('\n');
 
           try {
             const response = await fetch('/api/parse', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ text: chunkText }),
+              headers: {
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ text: chunkText })
             });
 
             if (!response.ok) {
-              const errData = await response.json();
-              throw new Error(errData.error || `批次解析失败 (状态码: ${response.status})`);
+              throw new Error(`API 异常，状态码: ${response.status}`);
             }
 
-            const responseData: ParsedData = await response.json();
+            const responseData = await response.json();
             
-            setParsedData(prevData => {
-              if (!prevData) {
-                return responseData; // 这是第一个成功的批次
-              }
-              // 追加后续批次的结果
-              return {
-                ...prevData,
-                items: [...prevData.items, ...responseData.items],
-              };
-            });
+            // 3. 追加数据到表格
+            if (responseData.items && Array.isArray(responseData.items)) {
+              setParsedData(prev => {
+                // 确保 prev 不为 null，并且 items 是一个数组
+                const prevItems = prev?.items || [];
+                const customerInfo = prev?.customerInfo || responseData.customerInfo || { customer_name: '', customer_email: '', country: '', source: 'bom_upload' };
+                return {
+                    customerInfo: customerInfo,
+                    items: [...prevItems, ...responseData.items]
+                };
+              });
+            }
 
-          } catch (e: any) {
-            console.error('一个批次解析失败:', e);
-            alert(`部分批次解析失败: ${e.message}。将继续尝试下一个批次。`);
-          } finally {
-             // 无论成功与否，都更新进度
-             setProgress(prev => prev ? ({ ...prev, current: Math.min(prev.current + chunk.length, prev.total) }) : null);
+          } catch (error) {
+            console.error("批次解析失败:", error);
+            // 绝对不要在这里用 alert 弹窗！只在控制台打印即可，让循环继续走完。
           }
+
+          // 4. 更新动态进度条
+          const currentDone = Math.min(i + 15, dataRows.length);
+          setProgress(`🚀 智能解析中... (已完成: ${currentDone} / ${dataRows.length} 行)`);
+
+          // 5. 【救命神码】：强制休眠 1.5 秒！
+          // 这一行绝不能删！这是为了防止 Vercel 防火墙把高频并发当成 DDoS 攻击拦截。
+          await new Promise(resolve => setTimeout(resolve, 1500));
         }
 
       } catch (error: any) {
@@ -265,6 +268,7 @@ export default function Home() {
         setError(`文件处理失败: ${error.message}`);
       } finally {
         setIsParsing(false); // 所有批次处理完成后结束解析状态
+        setProgress(null); // 清空进度条
       }
     };
 
@@ -272,6 +276,7 @@ export default function Home() {
       console.error("文件读取错误:", error);
       setError("读取文件时发生未知错误。");
       setIsParsing(false);
+      setProgress(null);
     };
     
     reader.readAsArrayBuffer(file);
@@ -760,8 +765,7 @@ Best regards,
                       {isParsing ? (
                         <div className="w-full h-80 p-4 border-2 border-dashed border-gray-300 rounded-md flex flex-col items-center justify-center text-blue-600 bg-gray-50">
                           <Loader2 size={48} className="mb-4 animate-spin" />
-                          <p className="font-semibold text-lg">🚀 智能解析中...</p>
-                          {progress && <p className="mt-2 text-md font-semibold"> (已完成: {progress.current} / {progress.total} 行)</p>}
+                          <p className="font-semibold text-lg">{progress || '🚀 智能解析中...'}</p>
                         </div>
                       ) : (
                         <div onDragOver={onDragOver} onDrop={onDrop} onClick={() => document.getElementById('file-input')?.click()} className="w-full h-80 p-4 border-2 border-dashed border-gray-300 rounded-md flex flex-col items-center justify-center text-gray-500 hover:border-blue-500 hover:text-blue-500 transition cursor-pointer">
