@@ -1,5 +1,7 @@
-// src/app/api/parse/route.ts
 import { NextRequest, NextResponse } from 'next/server';
+
+// 【救命代码 1】：强行告诉 Vercel，这个接口允许运行最长 60 秒，不要在 10 秒掐断！
+export const maxDuration = 60; 
 
 export async function POST(req: NextRequest) {
   try {
@@ -34,8 +36,7 @@ export async function POST(req: NextRequest) {
         ]
       }
 
-      Example: If a part number has no quantity, the item should be {"part_number": "TXC-ABC-001", "brand": "TXC", "quantity": null, "target_price": null, "currency": "RMB", "ai_recommendation": "暂无平替建议"}.
-      If the input text is "我司需要德州仪器 TI 的 TPS5430DDAR，请报价 1000 个。", your output should be:
+      Example: If the input text is "我司需要德州仪器 TI 的 TPS5430DDAR，请报价 1000 个。", your output should be:
       {
         "customerInfo": {
           "customer_name": "",
@@ -44,7 +45,7 @@ export async function POST(req: NextRequest) {
           "source": ""
         },
         "items": [
-{
+          {
             "part_number": "TPS5430DDAR",
             "brand": "TI",
             "quantity": 1000,
@@ -59,10 +60,8 @@ export async function POST(req: NextRequest) {
       IMPORTANT: You must output ONLY valid JSON. Do not include any markdown formatting or explanations.
     `;
 
-    // 1. 获取环境变量中的 API Key (兼容之前的命名)
     const apiKey = process.env.OPENAI_API_KEY || process.env.DASHSCOPE_API_KEY;
 
-    // 2. 原生 fetch 调用阿里云接口
     const response = await fetch('https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -75,7 +74,7 @@ export async function POST(req: NextRequest) {
           { role: 'system', content: systemPrompt },
           { role: 'user', content: text }
         ],
-        temperature: 0.1 // 保持较低温度以确保 JSON 输出稳定
+        temperature: 0.1 
       })
     });
 
@@ -88,8 +87,13 @@ export async function POST(req: NextRequest) {
     const data = await response.json();
     let rawContent = data.choices[0].message.content || '';
 
-    // 3. 终极防弹解析：剔除大模型喜欢加的 Markdown 标记
-    rawContent = rawContent.replace(/```json\n?/g, '').replace(/```/g, '').trim();
+    // 【救命代码 2】：暴力正则提取！不管 AI 前后说了什么废话，只抓取第一个 { 到最后一个 } 之间的纯 JSON 内容
+    const jsonMatch = rawContent.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      rawContent = jsonMatch[0];
+    } else {
+      throw new Error("AI did not return a valid JSON object.");
+    }
 
     const parsedJson = JSON.parse(rawContent);
     return NextResponse.json(parsedJson);
@@ -98,4 +102,4 @@ export async function POST(req: NextRequest) {
     console.error('Error calling AI API:', error);
     return NextResponse.json({ error: 'Failed to parse data from AI' }, { status: 500 });
   }
-}  
+}
