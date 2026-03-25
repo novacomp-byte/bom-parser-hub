@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
             "quantity": 1000,
             "target_price": null,
             "currency": "RMB",
-            "ai_recommendation": "平替型号：SY8303ABC (Silergy) | Pin-to-Pin：是 | 核心参数：输入电压 5.5-28V (一致)，输出电流 3A (一致)，封装 SO-8 (一致) | 推荐理由：引脚兼容，输入电压范围一致，国内现货非常充足，成本比 TI 原厂降低约 40%，适合工业级电源应用。"
+            "ai_recommendation": "推荐1-2个兼容的国内优质平替型号。必须严格按照以下格式输出：'平替型号：xxx | Pin-to-Pin：是/否 | 核心参数：xxx | 推荐理由：xxx'。请充分展现资深电子工程师的专业度，给出详细的对比和理由。"
           }
         ]
       }
