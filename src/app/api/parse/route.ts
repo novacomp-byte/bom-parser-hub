@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-// 【救命代码 1】：强行告诉 Vercel，这个接口允许运行最长 60 秒，不要在 10 秒掐断！
+// 【救命代码 1】：强行告诉 Vercel，这个接口允许运行最长 60 秒
 export const maxDuration = 60; 
 
 export async function POST(req: NextRequest) {
@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
             "quantity": "Extract the required quantity as a number. If not available, use null.",
             "target_price": "Extract the target price as a number. If not available, use null.",
             "currency": "ALWAYS set 'currency' to 'RMB' regardless of the input text. Never output 'USD' or '$'.",
-            "ai_recommendation": "推荐1个兼容的平替型号和品牌（如：SGM8049 (SGMICRO)），若无合适推荐，返回'暂无'。不要写任何解释、对比或理由，字数严格限制在15个字以内。"
+            "ai_recommendation": "推荐1-2个兼容的国内优质平替型号。必须严格按照以下格式输出：'平替型号：xxx | Pin-to-Pin：是/否 | 核心参数：xxx | 推荐理由：xxx'。请充分展现资深电子工程师的专业度，给出详细的对比和理由。"
           }
         ]
       }
@@ -51,10 +51,11 @@ export async function POST(req: NextRequest) {
             "quantity": 1000,
             "target_price": null,
             "currency": "RMB",
-            "ai_recommendation": "推荐1-2个兼容的国内优质平替型号。必须严格按照以下格式输出：'平替型号：xxx | Pin-to-Pin：是/否 | 核心参数：xxx | 推荐理由：xxx'。请充分展现资深电子工程师的专业度，给出详细的对比和理由。"
+            "ai_recommendation": "平替型号：SY8303ABC (Silergy) | Pin-to-Pin：是 | 核心参数：输入电压 5.5-28V (一致)，输出电流 3A (一致)，封装 SO-8 (一致) | 推荐理由：引脚兼容，输入电压范围一致，国内现货非常充足，成本比 TI 原厂降低约 40%，适合工业级电源应用。"
           }
         ]
       }
+      
       Now, parse the following text.
       IMPORTANT: All 'ai_recommendation' (AI 专家建议) MUST be written in professional Chinese.
       IMPORTANT: You must output ONLY valid JSON. Do not include any markdown formatting or explanations.
@@ -81,7 +82,7 @@ export async function POST(req: NextRequest) {
     if (!response.ok) {
       const errorData = await response.json();
       console.error('DashScope API Error:', errorData);
-      throw new Error(`API 请求失败，状态码: ${response.status}`);
+      throw new Error("API 请求失败，状态码: " + response.status);
     }
 
     const data = await response.json();
