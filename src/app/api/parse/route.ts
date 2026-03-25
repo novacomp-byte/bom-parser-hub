@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
             "quantity": 1000,
             "target_price": null,
             "currency": "RMB",
-            "ai_recommendation": "推荐: SY8303ABC (Silergy)"
+            "ai_recommendation": "平替型号：SY8303ABC (Silergy) | Pin-to-Pin：是 | 核心参数：输入电压 5.5-28V (一致)，输出电流 3A (一致)，封装 SO-8 (一致) | 推荐理由：引脚兼容，输入电压范围一致，国内现货非常充足，成本比 TI 原厂降低约 40%，适合工业级电源应用。"
           }
         ]
       }
@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'qwen3.5-plus',
+        model: 'qwen-plus',
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: text }
