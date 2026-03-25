@@ -1,14 +1,10 @@
 "use client";
 
-// 导入 React 的核心 Hooks
 import { useState, useEffect } from 'react';
-// 导入 Supabase 客户端，用于与数据库交互
 import { supabase } from '@/lib/supabase';
-// 导入 lucide-react 的图标，用于美化 UI
-import { UploadCloud, X, CheckCircle, ArrowRight, Loader2, KeyRound, AlertTriangle, Database, FileText, FileUp, Sparkles, ExternalLink, Save, Printer, Mail, ClipboardCheck, MessageSquare, Upload, Edit } from 'lucide-react';
+import { UploadCloud, CheckCircle, ArrowRight, Loader2, KeyRound, AlertTriangle, Database, FileText, FileUp, Sparkles, ExternalLink, Save, Printer, Mail, ClipboardCheck, MessageSquare, Upload, Edit } from 'lucide-react';
 import * as XLSX from 'xlsx';
 
-// 时间格式化工具
 const formatBeijingTime = (utcString: string | null) => {
   if (!utcString) return '-';
   return new Date(utcString).toLocaleString('zh-CN', {
@@ -23,7 +19,6 @@ const formatBeijingTime = (utcString: string | null) => {
   });
 };
 
-// 定义物料行的数据结构
 interface BomItem {
   part_number: string;
   brand: string;
@@ -34,14 +29,12 @@ interface BomItem {
   ai_recommendation?: string;
 }
 
-// 定义报价行项目的数据结构
 interface QuoteItem extends BomItem {
   our_quote: string;
   lead_time: string;
   use_replacement: boolean;
 }
 
-// 定义 AI 解析结果的数据结构
 interface ParsedData {
   customerInfo: {
     customer_name: string;
@@ -52,9 +45,7 @@ interface ParsedData {
   items: BomItem[];
 }
 
-// 主页面组件
 export default function Home() {
-  // --- State 管理 ---
   const [activeDemandTab, setActiveDemandTab] = useState<'text' | 'upload'>('text');
   const [rawText, setRawText] = useState('');
   const [parsedData, setParsedData] = useState<ParsedData | null>(null);
@@ -70,16 +61,16 @@ export default function Home() {
   const [savedRows, setSavedRows] = useState<Set<number>>(new Set());
   const [inquiryCreatedAt, setInquiryCreatedAt] = useState<string | null>(null);
 
-  // --- 报价功能 State ---
   const [showQuotePanel, setShowQuotePanel] = useState(false);
   const [quoteItems, setQuoteItems] = useState<QuoteItem[]>([]);
   const [copySuccess, setCopySuccess] = useState(false);
 
-  // --- 库存相关 State ---
   const [inventoryData, setInventoryData] = useState<Record<string, { stock: number | null; price: number | null }>>({});
   const [isCheckingInventory, setIsCheckingInventory] = useState(false);
 
-  // --- 新的库存录入 State ---
+  // 【新增】：用于存储平替型号的库存状态
+  const [altInventoryData, setAltInventoryData] = useState<Record<string, { stock: number | null; price: number | null }>>({});
+
   const [inventoryTab, setInventoryTab] = useState<'ai' | 'excel' | 'manual'>('ai');
   const [inventoryAiText, setInventoryAiText] = useState('');
   const [isUploadingExcel, setIsUploadingExcel] = useState(false);
@@ -88,10 +79,9 @@ export default function Home() {
   const [isParsingSupply, setIsParsingSupply] = useState(false);
   const [supplyParseSuccess, setSupplyParseSuccess] = useState<string | null>(null);
   const [supplyParseError, setSupplyParseError] = useState<string | null>(null);
-  const [supplyParsedItems, setSupplyParsedItems] = useState<any[] | null>(null); // 新增 State
+  const [supplyParsedItems, setSupplyParsedItems] = useState<any[] | null>(null); 
   const [progress, setProgress] = useState<string | null>(null);
 
-  // --- 手动单条录入 State (原快速入库) ---
   const [inventoryPartNumber, setInventoryPartNumber] = useState('');
   const [inventoryBrand, setInventoryBrand] = useState('');
   const [inventoryStock, setInventoryStock] = useState('');
@@ -100,9 +90,6 @@ export default function Home() {
   const [inventorySuccess, setInventorySuccess] = useState<string | null>(null);
   const [inventoryError, setInventoryError] = useState<string | null>(null);
 
-  // --- 核心业务逻辑 ---
-
-  // 1. 密码验证逻辑
   const handlePasswordSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const correctPassword = process.env.NEXT_PUBLIC_INTERNAL_PASSCODE;
@@ -114,13 +101,28 @@ export default function Home() {
     }
   };
 
-  // 当报价项出现时，自动查询内部库存
+  const extractAlternativeInfo = (aiSuggestion: string): { alternative_part: string; alternative_brand: string } | null => {
+    if (!aiSuggestion || aiSuggestion.includes('暂无')) return null;
+    const match = aiSuggestion.match(/(?:平替型号|推荐平替|平替|Alternative)[：:]\s*([^\s(]+)\s*(?:\(([^)]+)\))?/);
+    if (match && match[1]) {
+      return {
+        alternative_part: match[1].trim(),
+        alternative_brand: match[2] ? match[2].trim() : 'N/A',
+      };
+    }
+    return null;
+  };
+
+  // 修改：当报价项出现时，不仅查询原型号，还查询 AI 推荐的平替型号
   useEffect(() => {
     if (quoteItems.length > 0) {
       const checkInventory = async () => {
         setIsCheckingInventory(true);
         const newInventoryData: Record<string, { stock: number | null; price: number | null }> = {};
+        const newAltInventoryData: Record<string, { stock: number | null; price: number | null }> = {};
+
         for (const item of quoteItems) {
+          // 1. 查原型号
           const { data, error } = await supabase
             .schema('erp_private')
             .from('internal_inventory')
@@ -134,15 +136,35 @@ export default function Home() {
               price: data.cost_price,
             };
           }
+
+          // 2. 查平替型号 (如果有推荐的话)
+          const suggestionText = item.ai_recommendation || item.recommendation;
+          const altInfo = extractAlternativeInfo(suggestionText || '');
+          if (altInfo && altInfo.alternative_part) {
+             const { data: altData } = await supabase
+              .schema('erp_private')
+              .from('internal_inventory')
+              .select('actual_stock, cost_price')
+              .eq('part_number', altInfo.alternative_part)
+              .single();
+              
+              if(altData) {
+                 // 用原型号作为 key 存储其平替的库存状态，方便渲染
+                 newAltInventoryData[item.part_number] = {
+                    stock: altData.actual_stock,
+                    price: altData.cost_price
+                 };
+              }
+          }
         }
         setInventoryData(newInventoryData);
+        setAltInventoryData(newAltInventoryData);
         setIsCheckingInventory(false);
       };
       checkInventory();
     }
   }, [quoteItems]);
 
-  // 2. 调用后端 API 解析客户询价
   const handleParse = async (textToParse: string) => {
     setError(null);
     setSuccessMessage(null);
@@ -175,13 +197,11 @@ export default function Home() {
 
     } catch (e: any) {
       setError(e.message || '发生未知错误');
-      alert('解析失败，请检查网络或重试！'); // 添加 alert
     } finally {
       setIsParsing(false);
     }
   };
 
-  // 3. 开发BOM文件读取逻辑
   const handleBOMFileUpload = (file: File) => {
     const reader = new FileReader();
     reader.onload = async (e) => {
@@ -201,10 +221,8 @@ export default function Home() {
           return;
         }
 
-        // --- 为解析过程重置状态 ---
         setError(null);
         setSuccessMessage(null);
-        // 关键：初始化为一个有 items 数组的空对象，而不是 null
         setParsedData({ customerInfo: { customer_name: '', customer_email: '', country: '', source: 'bom_upload' }, items: [] });
         setShowQuotePanel(false); 
         setQuoteItems([]); 
@@ -213,12 +231,8 @@ export default function Home() {
         setIsParsing(true);
         setProgress(`🚀 智能解析中... (已完成: 0 / ${dataRows.length} 行)`);
 
-        // 1. 每 15 行一个批次进行切片
         for (let i = 0; i < dataRows.length; i += 15) {
           const chunk = dataRows.slice(i, i + 15);
-          
-          // 2. 极其重要：把这 15 行的 Excel 数组，强制转换为“带换行的纯文本”
-          // 否则后端 req.json() 接收到复杂数组可能会崩溃报错
           const chunkText = chunk.map(row => JSON.stringify(row)).join('\n');
 
           try {
@@ -236,10 +250,8 @@ export default function Home() {
 
             const responseData = await response.json();
             
-            // 3. 追加数据到表格
             if (responseData.items && Array.isArray(responseData.items)) {
               setParsedData(prev => {
-                // 确保 prev 不为 null，并且 items 是一个数组
                 const prevItems = prev?.items || [];
                 const customerInfo = prev?.customerInfo || responseData.customerInfo || { customer_name: '', customer_email: '', country: '', source: 'bom_upload' };
                 return {
@@ -251,15 +263,11 @@ export default function Home() {
 
           } catch (error) {
             console.error("批次解析失败:", error);
-            // 绝对不要在这里用 alert 弹窗！只在控制台打印即可，让循环继续走完。
           }
 
-          // 4. 更新动态进度条
           const currentDone = Math.min(i + 15, dataRows.length);
           setProgress(`🚀 智能解析中... (已完成: ${currentDone} / ${dataRows.length} 行)`);
 
-          // 5. 【救命神码】：强制休眠 1.5 秒！
-          // 这一行绝不能删！这是为了防止 Vercel 防火墙把高频并发当成 DDoS 攻击拦截。
           await new Promise(resolve => setTimeout(resolve, 1500));
         }
 
@@ -267,8 +275,8 @@ export default function Home() {
         console.error("文件读取或处理失败:", error);
         setError(`文件处理失败: ${error.message}`);
       } finally {
-        setIsParsing(false); // 所有批次处理完成后结束解析状态
-        setProgress(null); // 清空进度条
+        setIsParsing(false); 
+        setProgress(null); 
       }
     };
 
@@ -297,7 +305,6 @@ export default function Home() {
     }
   };
 
-  // 4. 将询价数据写入 Supabase
   const handleWriteToSupabase = async () => {
     if (!parsedData) return;
     setIsWriting(true);
@@ -352,7 +359,6 @@ export default function Home() {
     }
   };
   
-  // 5. 自动查询知识库替代料
   useEffect(() => {
     if (parsedData && parsedData.items.length > 0 && !parsedData.items[0].recommendation) {
       const fetchRecommendations = async () => {
@@ -388,20 +394,7 @@ export default function Home() {
     }
   }, [parsedData]);
 
-  // 6. 解析AI建议的辅助函数
-  const extractAlternativeInfo = (aiSuggestion: string): { alternative_part: string; alternative_brand: string } | null => {
-    if (!aiSuggestion || aiSuggestion.includes('暂无')) return null;
-    const match = aiSuggestion.match(/(?:平替型号|推荐平替|Alternative)[：:]\s*([^\s(]+)\s*\(([^)]+)\)/);
-    if (match && match[1] && match[2]) {
-      return {
-        alternative_part: match[1].trim(),
-        alternative_brand: match[2].trim(),
-      };
-    }
-    return null;
-  };
 
-  // 7. 将 AI 建议保存到知识库
   const handleSaveToKnowledgeBase = async (item: BomItem, index: number) => {
     const suggestion = item.ai_recommendation;
     if (!suggestion || suggestion.includes('暂无')) return;
@@ -437,7 +430,6 @@ export default function Home() {
     }
   };
 
-  // 8. 手动单条录入库存逻辑
   const handleInventorySubmit = async (e: React.FormEvent) => {
       e.preventDefault();
       setInventoryError(null);
@@ -478,14 +470,12 @@ export default function Home() {
       }
   };
 
-  // 9. 更新报价信息
   const handleQuoteChange = (index: number, field: keyof QuoteItem, value: string | boolean) => {
     const updatedItems = [...quoteItems];
     (updatedItems[index] as any)[field] = value;
     setQuoteItems(updatedItems);
   };
 
-  // 10. 复制为邮件正文
   const handleCopyEmail = () => {
     if (!parsedData) return;
     
@@ -515,7 +505,6 @@ Best regards,
     });
   };
 
-  // 11. 计算总金额
   const calculateTotal = () => {
     return quoteItems.reduce((acc, item) => {
       const unitPrice = parseFloat(item.our_quote) || 0;
@@ -524,7 +513,6 @@ Best regards,
     }, 0).toFixed(2);
   };
   
-  // 12. Excel 库存上传逻辑
   const handleInventoryExcelUpload = (file: File) => {
     setExcelUploadError(null);
     setExcelUploadSuccess(null);
@@ -548,7 +536,6 @@ Best regards,
           throw new Error("Excel 文件为空或格式不正确。");
         }
 
-        // --- 智能字段映射 ---
         const fieldAliases = {
           part_number: ['型号', 'part', 'pn', '料号'],
           brand: ['品牌', 'brand', 'mfg'],
@@ -573,7 +560,6 @@ Best regards,
             throw new Error("文件表头必须包含‘型号', 'part', 'pn' 或 '料号'中的一个。");
         }
 
-        // --- 数据清洗与转换 ---
         const cleanNumber = (val: any): number | null => {
             if (val === null || val === undefined) return null;
             if (typeof val === 'number') return isNaN(val) ? null : val;
@@ -605,7 +591,6 @@ Best regards,
           throw new Error("在文件中未找到任何有效的物料行。");
         }
 
-        // --- 批量写入数据库 ---
         const { error: upsertError } = await supabase
           .schema('erp_private')
           .from('internal_inventory')
@@ -616,7 +601,7 @@ Best regards,
         }
 
         setExcelUploadSuccess(`✅ 成功批量入库 ${validItems.length} 条记录！`);
-        setSupplyParsedItems(validItems.slice(0, 5)); // 仅显示前5条作为预览
+        setSupplyParsedItems(validItems.slice(0, 5)); 
 
       } catch (err: any) {
         setExcelUploadError(`处理失败: ${err.message}`);
@@ -634,7 +619,6 @@ Best regards,
     reader.readAsArrayBuffer(file);
   };
 
-  // 13. AI 供应商报价解析与入库
   const handleAiSupplyParse = async () => {
     if (!inventoryAiText.trim()) {
       setSupplyParseError("粘贴内容不能为空。");
@@ -642,7 +626,7 @@ Best regards,
     }
     setSupplyParseError(null);
     setSupplyParseSuccess(null);
-    setSupplyParsedItems(null); // 开始时清空旧数据
+    setSupplyParsedItems(null); 
     setIsParsingSupply(true);
 
     try {
@@ -671,7 +655,7 @@ Best regards,
         throw upsertError;
       }
       
-      setSupplyParsedItems(data.items); // 保存解析结果用于显示
+      setSupplyParsedItems(data.items); 
       setSupplyParseSuccess(`✅ 解析并入库成功！共处理 ${data.items.length} 条记录。`);
       setInventoryAiText('');
 
@@ -681,8 +665,6 @@ Best regards,
       setIsParsingSupply(false);
     }
   };
-
-  // --- UI 渲染 ---
 
   if (!isAuthenticated) {
     return (
@@ -977,8 +959,8 @@ Best regards,
                               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">数量</th>
                               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">目标价</th>
                               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">货币</th>
-                              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">AI 推荐</th>
-                              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">AI 专家建议</th>
+                              {/* 【修改】：删除了 AI 专家建议的表头 */}
+                              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">AI 推荐平替</th>
                               <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">操作</th>
                             </tr>
                           </thead>
@@ -993,28 +975,21 @@ Best regards,
                                 <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                   {isFetchingRecommendations ? (
                                     <div className="flex items-center text-gray-400"><Loader2 className="mr-2 h-4 w-4 animate-spin" />查询中...</div>
-                                  ) : item.recommendation ? (
-                                    item.recommendation.startsWith('推荐') ? (
+                                  ) : (item.ai_recommendation || item.recommendation) ? (
+                                    (item.ai_recommendation || item.recommendation) !== '暂无平替建议' && (item.ai_recommendation || item.recommendation) !== '暂无推荐' ? (
                                       <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
                                         <Sparkles className="mr-1.5 h-3 w-3" />
-                                        {item.recommendation}
+                                        {item.ai_recommendation || item.recommendation}
                                       </span>
-                                    ) : ( item.recommendation )
+                                    ) : ( <span className="text-gray-400">暂无平替</span> )
                                   ) : ( <span className="text-gray-400">暂无推荐</span> )}
                                 </td>
-                                <td className="px-6 py-4 text-sm text-blue-600 font-semibold">
-                                  { item.ai_recommendation && item.ai_recommendation !== '暂无平替建议' ? (
-                                      <span>{item.ai_recommendation}</span>
-                                    ) : (
-                                      <span className="text-gray-400 font-normal">暂无平替建议</span>
-                                    )
-                                  }
-                                </td>
+                                {/* 【修改】：删除了 AI 专家建议的列数据 */}
                                 <td className="px-6 py-4 text-center">
                                     <button
                                         onClick={() => handleSaveToKnowledgeBase(item, index)}
-                                        disabled={!extractAlternativeInfo(item.ai_recommendation || '') || savingToKnowledgeBase[index] || savedRows.has(index)}
-                                        className="p-2 text-xs font-medium rounded-md transition-colors disabled:cursor-not-allowed flex items-center bg-blue-100 text-blue-700 hover:bg-blue-200 disabled:bg-green-100 disabled:text-green-800 disabled:opacity-50"
+                                        disabled={!extractAlternativeInfo(item.ai_recommendation || item.recommendation || '') || savingToKnowledgeBase[index] || savedRows.has(index)}
+                                        className="p-2 text-xs font-medium rounded-md transition-colors disabled:cursor-not-allowed flex items-center bg-blue-100 text-blue-700 hover:bg-blue-200 disabled:bg-green-100 disabled:text-green-800 disabled:opacity-50 mx-auto"
                                     >
                                         {savingToKnowledgeBase[index] ? (
                                             <Loader2 className="h-4 w-4 animate-spin" />
@@ -1068,17 +1043,30 @@ Best regards,
                         {quoteItems.map((item, index) => (
                           <tr key={index}>
                             <td className="px-4 py-4 max-w-[300px] lg:max-w-md whitespace-normal break-words text-sm">
+                              {/* 1. 原型号渲染 */}
                               <p className="font-medium text-gray-900">{item.part_number}</p>
                               {isCheckingInventory ? (
                                 <p className="text-xs text-gray-400">库存查询中...</p>
                               ) : inventoryData[item.part_number] ? (
-                                <p className="text-xs text-red-600 font-bold">
+                                <p className="text-xs text-red-600 font-bold mb-2">
                                   🔥 本厂现货: {inventoryData[item.part_number].stock} | 成本: ¥{inventoryData[item.part_number].price}
                                 </p>
                               ) : null}
-                              {(item.ai_recommendation || item.recommendation) && (item.ai_recommendation !== '暂无平替建议' && item.recommendation !== '暂无推荐') &&
-                                <p className="text-xs text-blue-600">{item.ai_recommendation || item.recommendation}</p>
-                              }
+
+                              {/* 2. 平替型号渲染及现货联动 */}
+                              {(item.ai_recommendation || item.recommendation) && (item.ai_recommendation !== '暂无平替建议' && item.recommendation !== '暂无推荐') && (
+                                <div className="mt-1">
+                                  <p className="text-xs text-blue-600 inline-block bg-blue-50 px-2 py-1 rounded">
+                                    {item.ai_recommendation || item.recommendation}
+                                  </p>
+                                  {/* 【核心新增】：平替有现货时的绿色亮灯 */}
+                                  {!isCheckingInventory && altInventoryData[item.part_number] && (
+                                      <p className="text-xs text-green-600 font-bold mt-1 inline-block ml-2 border border-green-200 bg-green-50 px-2 py-0.5 rounded shadow-sm">
+                                        💎 平替有现货！库存: {altInventoryData[item.part_number].stock} | 成本: ¥{altInventoryData[item.part_number].price}
+                                      </p>
+                                  )}
+                                </div>
+                              )}
                             </td>
                             <td className="w-24 px-4 py-4 whitespace-nowrap text-sm text-gray-500">{item.target_price ?? 'N/A'} {item.currency}</td>
                             <td className="w-32 px-4 py-4">
