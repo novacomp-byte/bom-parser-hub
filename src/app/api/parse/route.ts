@@ -1,13 +1,5 @@
 // src/app/api/parse/route.ts
 import { NextRequest, NextResponse } from 'next/server';
-import OpenAI from 'openai';
-
-// 初始化 OpenAI 客户端
-// 【修复点1：加入阿里云专用通道 baseURL】
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-  baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-});
 
 export async function POST(req: NextRequest) {
   try {
@@ -64,31 +56,42 @@ export async function POST(req: NextRequest) {
       }
       Now, parse the following text.
       IMPORTANT: All 'ai_recommendation' (AI 专家建议) MUST be written in professional Chinese.
+      IMPORTANT: You must output ONLY valid JSON. Do not include any markdown formatting or explanations.
     `;
 
-    // 【修复点2：将模型指定为阿里云的高性价比模型 qwen-plus】
-    const response = await openai.chat.completions.create({
-      model: 'qwen3.5-plus', 
-      messages: [
-        {
-          role: 'system',
-          content: systemPrompt,
-        },
-        {
-          role: 'user',
-          content: text,
-        },
-      ],
-      response_format: { type: 'json_object' },
+    // 1. 获取环境变量中的 API Key (兼容之前的命名)
+    const apiKey = process.env.OPENAI_API_KEY || process.env.DASHSCOPE_API_KEY;
+
+    // 2. 原生 fetch 调用阿里云接口
+    const response = await fetch('https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'qwen3.5-plus',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: text }
+        ],
+        temperature: 0.1 // 保持较低温度以确保 JSON 输出稳定
+      })
     });
 
-    const content = response.choices[0].message.content;
-
-    if (!content) {
-      throw new Error('OpenAI did not return any content.');
+    if (!response.ok) {
+      const errorData = await response.json();
+      console.error('DashScope API Error:', errorData);
+      throw new Error(`API 请求失败，状态码: ${response.status}`);
     }
 
-    const parsedJson = JSON.parse(content);
+    const data = await response.json();
+    let rawContent = data.choices[0].message.content || '';
+
+    // 3. 终极防弹解析：剔除大模型喜欢加的 Markdown 标记
+    rawContent = rawContent.replace(/```json\n?/g, '').replace(/```/g, '').trim();
+
+    const parsedJson = JSON.parse(rawContent);
     return NextResponse.json(parsedJson);
 
   } catch (error) {
