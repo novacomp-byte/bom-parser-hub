@@ -89,6 +89,7 @@ export default function Home() {
   const [supplyParseSuccess, setSupplyParseSuccess] = useState<string | null>(null);
   const [supplyParseError, setSupplyParseError] = useState<string | null>(null);
   const [supplyParsedItems, setSupplyParsedItems] = useState<any[] | null>(null); // 新增 State
+  const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
 
   // --- 手动单条录入 State (原快速入库) ---
   const [inventoryPartNumber, setInventoryPartNumber] = useState('');
@@ -183,7 +184,7 @@ export default function Home() {
   // 3. 开发BOM文件读取逻辑
   const handleBOMFileUpload = (file: File) => {
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = async (e) => {
       try {
         const data = e.target?.result;
         if (!data) {
@@ -192,25 +193,87 @@ export default function Home() {
         const workbook = XLSX.read(data, { type: 'array' });
         const sheetName = workbook.SheetNames[0];
         const worksheet = workbook.Sheets[sheetName];
-        let csvString = XLSX.utils.sheet_to_csv(worksheet);
+        const jsonData: any[] = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+        
+        const allRows = jsonData.filter(row => Array.isArray(row) && row.length > 0 && row.some(cell => cell !== null && cell !== '' && cell.toString().trim() !== ''));
 
-        // 防爆破截断：截取前 100 行
-        const rows = csvString.split('\n');
-        if (rows.length > 100) {
-          csvString = rows.slice(0, 100).join('\n');
+        if (allRows.length === 0) {
+          setError("文件中未找到有效数据行。");
+          return;
         }
 
-        // 复用现有的解析逻辑
-        handleParse(csvString);
+        // 为解析过程做准备
+        setError(null);
+        setSuccessMessage(null);
+        setParsedData(null);
+        setShowQuotePanel(false); 
+        setQuoteItems([]); 
+        setSavedRows(new Set()); 
+        setInquiryCreatedAt(null);
+        setIsParsing(true);
+        setProgress({ current: 0, total: allRows.length });
+
+        // 将数据按每15行切分
+        const chunkSize = 15;
+        const chunks = [];
+        for (let i = 0; i < allRows.length; i += chunkSize) {
+          chunks.push(allRows.slice(i, i + chunkSize));
+        }
+
+        // 串行请求并增量渲染
+        for (const chunk of chunks) {
+          const chunkText = chunk.map(row => 
+              row.map((cell: any) => String(cell ?? '')).join(',')
+          ).join('\n');
+
+          try {
+            const response = await fetch('/api/parse', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ text: chunkText }),
+            });
+
+            if (!response.ok) {
+              const errData = await response.json();
+              throw new Error(errData.error || `批次解析失败 (状态码: ${response.status})`);
+            }
+
+            const responseData: ParsedData = await response.json();
+            
+            setParsedData(prevData => {
+              if (!prevData) {
+                return responseData; // 这是第一个成功的批次
+              }
+              // 追加后续批次的结果
+              return {
+                ...prevData,
+                items: [...prevData.items, ...responseData.items],
+              };
+            });
+
+          } catch (e: any) {
+            console.error('一个批次解析失败:', e);
+            alert(`部分批次解析失败: ${e.message}。将继续尝试下一个批次。`);
+          } finally {
+             // 无论成功与否，都更新进度
+             setProgress(prev => prev ? ({ ...prev, current: Math.min(prev.current + chunk.length, prev.total) }) : null);
+          }
+        }
+
       } catch (error: any) {
-        console.error("Error reading file:", error);
-        setError(`文件读取或解析失败: ${error.message}`);
+        console.error("文件读取或处理失败:", error);
+        setError(`文件处理失败: ${error.message}`);
+      } finally {
+        setIsParsing(false); // 所有批次处理完成后结束解析状态
       }
     };
+
     reader.onerror = (error) => {
-      console.error("File reading error:", error);
+      console.error("文件读取错误:", error);
       setError("读取文件时发生未知错误。");
+      setIsParsing(false);
     };
+    
     reader.readAsArrayBuffer(file);
   };
 
@@ -697,7 +760,8 @@ Best regards,
                       {isParsing ? (
                         <div className="w-full h-80 p-4 border-2 border-dashed border-gray-300 rounded-md flex flex-col items-center justify-center text-blue-600 bg-gray-50">
                           <Loader2 size={48} className="mb-4 animate-spin" />
-                          <p className="font-semibold text-lg">🚀 正在呼叫 Qwen3.5-Plus 批量解析 BOM...</p>
+                          <p className="font-semibold text-lg">🚀 智能解析中...</p>
+                          {progress && <p className="mt-2 text-md font-semibold"> (已完成: {progress.current} / {progress.total} 行)</p>}
                         </div>
                       ) : (
                         <div onDragOver={onDragOver} onDrop={onDrop} onClick={() => document.getElementById('file-input')?.click()} className="w-full h-80 p-4 border-2 border-dashed border-gray-300 rounded-md flex flex-col items-center justify-center text-gray-500 hover:border-blue-500 hover:text-blue-500 transition cursor-pointer">
@@ -707,7 +771,6 @@ Best regards,
                             <p className="text-sm">(支持 Excel/CSV)</p>
                         </div>
                       )}
-                      <p className="mt-2 text-xs text-gray-500">* 文件内容会被转换成文本，并自动开始解析。如果行数超过100行，将只截取前100行。</p>
                     </div>
                 )}
               </div>
